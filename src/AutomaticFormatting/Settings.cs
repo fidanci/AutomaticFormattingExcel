@@ -1,0 +1,45 @@
+using Microsoft.Win32;
+
+namespace AutomaticFormatting
+{
+    /// <summary>User preferences, stored per user in HKCU so nothing is written into workbooks.</summary>
+    internal static class Settings
+    {
+        private const string KeyPath = @"Software\AutomaticFormatting";
+
+        /// <summary>Header colors (RGB). All dark enough for white text.</summary>
+        public static readonly int[] Colors = { 0x1F4E78, 0x217346, 0x595959, 0x7B2C3B, 0x5B3F8C, 0x0F6B6B };
+        public static readonly string[] ColorNames = { "Lacivert", "Yeşil", "Gri", "Bordo", "Mor", "Petrol" };
+
+        public static int ColorIndex { get; private set; }
+        public static int Color => Colors[ColorIndex];
+        /// <summary>Format by itself after typing or pasting. Off by default: it clears Excel's undo history.</summary>
+        public static bool Auto { get; private set; }
+        public static bool FreezeHeader { get; private set; } = true;
+
+        public static void Load()
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(KeyPath))
+            {
+                if (key == null) return;
+                int color = Read(key, nameof(ColorIndex), 0);
+                ColorIndex = color >= 0 && color < Colors.Length ? color : 0;
+                Auto = Read(key, nameof(Auto), 0) != 0;
+                FreezeHeader = Read(key, nameof(FreezeHeader), 1) != 0;
+            }
+        }
+
+        public static void SetColorIndex(int value) { ColorIndex = value; Write(nameof(ColorIndex), value); }
+        public static void SetAuto(bool value) { Auto = value; Write(nameof(Auto), value ? 1 : 0); }
+        public static void SetFreezeHeader(bool value) { FreezeHeader = value; Write(nameof(FreezeHeader), value ? 1 : 0); }
+
+        private static int Read(RegistryKey key, string name, int fallback) =>
+            key.GetValue(name) is int value ? value : fallback;
+
+        private static void Write(string name, int value)
+        {
+            using (var key = Registry.CurrentUser.CreateSubKey(KeyPath))
+                key.SetValue(name, value, RegistryValueKind.DWord);
+        }
+    }
+}

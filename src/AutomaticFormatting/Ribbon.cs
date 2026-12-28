@@ -1,0 +1,91 @@
+using System;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+using ExcelDna.Integration;
+using ExcelDna.Integration.CustomUI;
+
+namespace AutomaticFormatting
+{
+    /// <summary>The "Otomatik Biçim" ribbon tab.</summary>
+    [ComVisible(true)]
+    public sealed class Ribbon : ExcelRibbon
+    {
+        private static IRibbonUI _ui;
+
+        public override string GetCustomUI(string ribbonId) => @"
+<customUI xmlns='http://schemas.microsoft.com/office/2006/01/customui' onLoad='OnLoad'>
+  <ribbon>
+    <tabs>
+      <tab id='AutomaticFormattingTab' label='Otomatik Biçim'>
+        <group id='TableGroup' label='Tablo'>
+          <button id='FormatButton' size='large' label='Tabloyu Biçimle' imageMso='FormatAsTableGallery'
+                  screentip='Tabloyu Biçimle (Ctrl+Shift+B)'
+                  supertip='Bulunduğunuz tablonun başlığını, kenarlıklarını, hizalamasını ve hücre boyutlarını düzenler. Değerler ve sayı biçimleri değişmez. Ctrl+Z ile geri alınır.'
+                  onAction='OnFormat' />
+          <gallery id='ColorGallery' size='large' label='Başlık Rengi' columns='3' itemWidth='16' itemHeight='16'
+                   getImage='GetImage' getItemCount='GetItemCount' getItemID='GetItemId' getItemLabel='GetItemLabel'
+                   getItemImage='GetItemImage' getSelectedItemIndex='GetSelectedIndex' onAction='OnColor' />
+          <checkBox id='FreezeCheck' label='Başlığı dondur' screentip='Başlığı dondur'
+                    supertip='Tablo ekrana sığmıyorsa başlık satırı kaydırırken yerinde kalır.'
+                    getPressed='GetPressed' onAction='OnToggle' />
+          <checkBox id='AutoCheck' label='Kendiliğinden biçimle' screentip='Kendiliğinden biçimle'
+                    supertip='Tablo yazdığınızda ya da yapıştırdığınızda kendiliğinden çalışır. Her çalıştığında daha önceki işlemlerinizin Geri Al geçmişi silinir.'
+                    getPressed='GetPressed' onAction='OnToggle' />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>";
+
+        public void OnLoad(IRibbonUI ui) => _ui = ui;
+
+        // Excel does not call AutoClose on exit; held-open event connections would keep it running.
+        public override void OnBeginShutdown(ref Array custom)
+        {
+            AddIn.Stop();
+            base.OnBeginShutdown(ref custom);
+        }
+
+        public void OnFormat(IRibbonControl control) => ExcelAsyncUtil.QueueAsMacro(AddIn.Format);
+
+        public bool GetPressed(IRibbonControl control) =>
+            control.Id == "AutoCheck" ? Settings.Auto : Settings.FreezeHeader;
+
+        public void OnToggle(IRibbonControl control, bool pressed)
+        {
+            if (control.Id == "AutoCheck") Settings.SetAuto(pressed);
+            else Settings.SetFreezeHeader(pressed);
+        }
+
+        public object GetImage(IRibbonControl control) => Swatch(Settings.Color, 32);
+        public int GetItemCount(IRibbonControl control) => Settings.Colors.Length;
+        public string GetItemId(IRibbonControl control, int index) => "Color" + index;
+        public string GetItemLabel(IRibbonControl control, int index) => Settings.ColorNames[index];
+        public object GetItemImage(IRibbonControl control, int index) => Swatch(Settings.Colors[index], 16);
+        public int GetSelectedIndex(IRibbonControl control) => Settings.ColorIndex;
+
+        public void OnColor(IRibbonControl control, string id, int index)
+        {
+            Settings.SetColorIndex(index);
+            _ui?.InvalidateControl("ColorGallery");
+        }
+
+        private static object Swatch(int rgb, int size)
+        {
+            using (var bitmap = new Bitmap(size, size))
+            using (var g = Graphics.FromImage(bitmap))
+            {
+                g.Clear(Color.FromArgb(255, Color.FromArgb(rgb)));
+                return Picture.From(bitmap);
+            }
+        }
+
+        /// <summary>Ribbon callbacks take IPictureDisp; AxHost exposes the converter.</summary>
+        private sealed class Picture : AxHost
+        {
+            private Picture() : base(string.Empty) { }
+            public static object From(System.Drawing.Image image) => GetIPictureDispFromPicture(image);
+        }
+    }
+}
