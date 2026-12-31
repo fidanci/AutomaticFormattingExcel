@@ -1,0 +1,53 @@
+# AutomaticFormatting
+
+Excel'de hücreleri yazdığınız metne göre boyutlandıran ve tabloları tek tuşla biçimleyen eklenti.
+
+## Gereksinimler
+
+- Windows
+- 64 bit Excel. Kontrol etmek için: **Dosya > Hesap > Excel Hakkında**. Microsoft 365 ile denendi.
+
+## Kurulum
+
+1. [Releases](https://github.com/fidanci/AutomaticFormattingExcel/releases/latest) sayfasından `AutomaticFormatting64.xll` dosyasını indirin.
+2. Dosyayı kalıcı bir klasöre koyun, örneğin `C:\Users\<adınız>\AutomaticFormatting`. Excel dosyayı her açılışta buradan yükler.
+3. Dosyaya sağ tıklayıp **Özellikler**'i açın. Altta **Engellemeyi Kaldır** kutusu varsa işaretleyip **Tamam**'a basın. Excel, internetten indirilen ve engeli kaldırılmamış eklentileri açmaz.
+4. Excel'de **Dosya > Seçenekler > Eklentiler**'i açın. Alttaki **Yönet** listesinde **Excel Eklentileri** seçiliyken **Git**'e basın.
+5. **Gözat** ile dosyayı seçip **Tamam**'a basın.
+
+Üst menüde **Otomatik Biçim** sekmesi görünür.
+
+**Güncelleme:** Bütün Excel pencerelerini kapatın, eski dosyanın üzerine yenisini koyun, 3. adımı yineleyin.
+
+**Kaldırma:** 4. adımdaki pencerede eklentinin işaretini kaldırın. Excel'i kapattıktan sonra dosyayı silebilirsiniz.
+
+## Kullanım
+
+**Hücre boyutu:** Hücreye yazıp `Enter`'a basın. Sütun ve satır metne göre büyür ya da küçülür, çok uzun metin alt satıra kayar. Yapıştırılan bloklar boyutlandırılmaz.
+
+**Tablo görünümü:** Tablonun içinde bir hücreye tıklayıp **Tabloyu Biçimle**'ye ya da `Ctrl+Shift+B`'ye basın. Başlık, kenarlık, hizalama ve boyutlar düzenlenir. Değerler ve sayı biçimleri değişmez.
+
+| Ayar | Ne yapar | Başta |
+| --- | --- | --- |
+| Başlık Rengi | Tablo başlığının rengini seçer. | |
+| Başlığı dondur | Tablo ekrana sığmıyorsa başlık satırı kaydırırken yerinde kalır. | Açık |
+| Yazdıkça boyutlandır | Hücreleri siz yazdıkça boyutlandırır. | Açık |
+| Kendiliğinden biçimle | Tablo yazdığınızda ya da yapıştırdığınızda düğmeye basmadan biçimler. | Kapalı |
+
+## Geri alma
+
+`Ctrl+Z` hem yazdıklarınızı hem eklentinin yaptıklarını geri alır. Sınırları:
+
+- **Tabloyu Biçimle** çalıştıktan sonra, daha önceki yapıştırma ve elle biçimleme gibi işlemler geri alınamaz. Dar bir sütuna çok uzun metin yazıldığında da aynısı olur.
+- Eklentinin geri aldığı bir adım `Ctrl+Y` ile yinelenemez.
+
+## Derleme
+
+.NET SDK 8 gerekir.
+
+```powershell
+dotnet build -c Release
+dotnet test -c Release
+```
+
+Kurulum dosyası `src\AutomaticFormatting\bin\Release\net48\publish\AutomaticFormatting64-packed.xll` olarak oluşur.
