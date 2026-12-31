@@ -47,9 +47,16 @@ namespace AutomaticFormatting
         public void Restore()
         {
             var app = _range.Application;
+            var selection = app.Selection as Excel.Range;
+            var activeCell = app.ActiveCell;
             ((Excel.Worksheet)_scratch.Worksheets[1]).Range[_address].Copy();
             _range.PasteSpecial(Excel.XlPasteType.xlPasteFormats);
             app.CutCopyMode = 0;
+            if (selection != null) // pasting selects the whole range; go back to the user's cells
+            {
+                selection.Select();
+                activeCell.Activate();
+            }
 
             for (int c = 0; c < _widths.Length; c++)
                 ((Excel.Range)_range.Columns[c + 1]).ColumnWidth = _widths[c];

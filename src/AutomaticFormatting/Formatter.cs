@@ -10,11 +10,10 @@ namespace AutomaticFormatting
         private const int SampleRows = 200;
         private const int LastFreezableHeaderRow = 10;
         private const long AutoCellLimit = 200000;
-        private const double MinWidth = 8, MaxWidth = 50, WidthPadding = 2;
-        private const double BodyHeight = 18, HeaderHeight = 24;
+        private const double MinWidth = 8, HeaderHeight = 24;
+        private const string Formatted = "";
+        internal const double MaxWidth = 50, WidthPadding = 2, BodyHeight = 18;
         private const int BorderRgb = 0xD9D9D9;
-
-        private static Snapshot _undo;
 
         /// <summary>Formats the selected cells, or the table around the active cell. Returns a message when it cannot.</summary>
         public static string FormatSelection(Excel.Application app)
@@ -28,36 +27,26 @@ namespace AutomaticFormatting
             else if (selection.Address == cell.MergeArea.Address) range = cell.CurrentRegion;
             else range = app.Intersect(selection, selection.Worksheet.UsedRange);
             if (range == null || app.WorksheetFunction.CountA(range) == 0) return "Burada biçimlendirilecek veri yok.";
-            return Format(app, range, table, false);
+            string message = Format(app, range, table, false);
+            return message == Formatted ? null : message;
         }
 
         /// <summary>
         /// After a change by the user: formats the table around it when it has a header, and the changed
-        /// cells are not formatted yet. Tables the user styled themselves are left alone.
+        /// cells are not formatted yet. Tables the user styled themselves are left alone. Returns whether it formatted.
         /// </summary>
-        public static void FormatChanged(Excel.Application app, Excel.Range changed)
+        public static bool FormatChanged(Excel.Application app, Excel.Range changed)
         {
-            if (changed.Areas.Count > 1) return;
+            if (changed.Areas.Count > 1) return false;
             var cell = (Excel.Range)changed.Cells[1, 1];
             var table = cell.ListObject;
-            if (table != null && changed.CountLarge == 1) return;
+            if (table != null && changed.CountLarge == 1) return false;
             var range = table != null ? table.Range : cell.CurrentRegion;
-            if ((long)range.CountLarge > AutoCellLimit || app.WorksheetFunction.CountA(changed) == 0) return;
-            Format(app, range, table, true, changed);
+            if ((long)range.CountLarge > AutoCellLimit || app.WorksheetFunction.CountA(changed) == 0) return false;
+            return Format(app, range, table, true, changed) == Formatted;
         }
 
-        public static void Undo(Excel.Application app)
-        {
-            var undo = _undo;
-            _undo = null;
-            if (undo == null) return;
-            Quietly(app, () =>
-            {
-                undo.Restore();
-                return null;
-            });
-        }
-
+        /// <summary>Returns Formatted, a message for the user, or null when there was nothing to do.</summary>
         private static string Format(Excel.Application app, Excel.Range range, Excel.ListObject table, bool auto,
             Excel.Range changed = null)
         {
@@ -74,19 +63,26 @@ namespace AutomaticFormatting
 
             return Quietly(app, () =>
             {
-                var undo = new Snapshot(range); // before any change: if this fails, nothing is touched
+                UndoHistory.TakeOver(app);
+                var look = new Snapshot(range); // before any change: if this fails, nothing is touched
                 try
                 {
-                    Apply(app, range, table, layout, header, undo);
+                    Apply(app, range, table, layout, header, look);
                 }
                 catch
                 {
-                    undo.Restore();
+                    look.Restore();
+                    UndoHistory.Commit(app);
                     throw;
                 }
-                _undo = undo;
-                return null;
-            }, () => app.OnUndo("Tabloyu Biçimle", "AutomaticFormatting.Undo"));
+                UndoHistory.Commit(app, new UndoStep
+                {
+                    Name = "Tabloyu Biçimle",
+                    UsesScratch = true,
+                    Undo = () => { look.Restore(); return true; }
+                });
+                return Formatted;
+            });
         }
 
         private static bool WantsFormat(Excel.Range range, int header, Excel.Range changed)
@@ -100,7 +96,7 @@ namespace AutomaticFormatting
 
         private static bool IsNone(object value) => value is int i && i == (int)Excel.Constants.xlNone;
 
-        private static bool IsBordered(Excel.Range cells) =>
+        internal static bool IsBordered(Excel.Range cells) =>
             cells.Borders[Excel.XlBordersIndex.xlEdgeBottom].LineStyle is int bottom && bottom == (int)Excel.XlLineStyle.xlContinuous &&
             cells.Borders[Excel.XlBordersIndex.xlEdgeRight].LineStyle is int right && right == (int)Excel.XlLineStyle.xlContinuous;
 
@@ -148,7 +144,7 @@ namespace AutomaticFormatting
             if (body.EntireRow.Hidden is false)
             {
                 body.EntireRow.AutoFit();
-                if (body.RowHeight is double height && height < BodyHeight) body.RowHeight = BodyHeight;
+                RaiseRows(body, 1, body.Rows.Count);
             }
             if (head != null && head.EntireRow.Hidden is false)
             {
@@ -156,6 +152,20 @@ namespace AutomaticFormatting
                 if (head.RowHeight is double height && height < HeaderHeight) head.RowHeight = HeaderHeight;
                 if (Settings.FreezeHeader) Freeze(app, range, head, undo);
             }
+        }
+
+        /// <summary>Gives low rows the usual height. Halves the rows until every part has one height.</summary>
+        private static void RaiseRows(Excel.Range body, int first, int last)
+        {
+            var rows = body.Worksheet.Range[body.Rows[first], body.Rows[last]];
+            if (rows.RowHeight is double height)
+            {
+                if (height < BodyHeight) rows.RowHeight = BodyHeight;
+                return;
+            }
+            int middle = (first + last) / 2;
+            RaiseRows(body, first, middle);
+            RaiseRows(body, middle + 1, last);
         }
 
         private static Excel.XlHAlign Alignment(ColumnKind kind)
@@ -205,7 +215,7 @@ namespace AutomaticFormatting
         }
 
         /// <summary>Runs with events, alerts and redrawing off, and reports what Excel refused.</summary>
-        private static string Quietly(Excel.Application app, Func<string> work, Action done = null)
+        internal static string Quietly(Excel.Application app, Func<string> work)
         {
             bool events = app.EnableEvents, alerts = app.DisplayAlerts, screen = app.ScreenUpdating;
             try
@@ -213,9 +223,7 @@ namespace AutomaticFormatting
                 app.EnableEvents = false;
                 app.DisplayAlerts = false;
                 app.ScreenUpdating = false;
-                string message = work();
-                done?.Invoke();
-                return message;
+                return work();
             }
             catch (COMException e)
             {

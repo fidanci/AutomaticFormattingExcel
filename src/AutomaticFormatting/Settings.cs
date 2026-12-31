@@ -13,8 +13,10 @@ namespace AutomaticFormatting
 
         public static int ColorIndex { get; private set; }
         public static int Color => Colors[ColorIndex];
-        /// <summary>Format by itself after typing or pasting. Off by default: it clears Excel's undo history.</summary>
+        /// <summary>Format by itself after typing or pasting. Off by default: it can clear Excel's undo history.</summary>
         public static bool Auto { get; private set; }
+        /// <summary>Fit the column and the row to a cell while the user types.</summary>
+        public static bool Resize { get; private set; } = true;
         public static bool FreezeHeader { get; private set; } = true;
 
         public static void Load()
@@ -25,12 +27,14 @@ namespace AutomaticFormatting
                 int color = Read(key, nameof(ColorIndex), 0);
                 ColorIndex = color >= 0 && color < Colors.Length ? color : 0;
                 Auto = Read(key, nameof(Auto), 0) != 0;
+                Resize = Read(key, nameof(Resize), 1) != 0;
                 FreezeHeader = Read(key, nameof(FreezeHeader), 1) != 0;
             }
         }
 
         public static void SetColorIndex(int value) { ColorIndex = value; Write(nameof(ColorIndex), value); }
         public static void SetAuto(bool value) { Auto = value; Write(nameof(Auto), value ? 1 : 0); }
+        public static void SetResize(bool value) { Resize = value; Write(nameof(Resize), value ? 1 : 0); }
         public static void SetFreezeHeader(bool value) { FreezeHeader = value; Write(nameof(FreezeHeader), value ? 1 : 0); }
 
         private static int Read(RegistryKey key, string name, int fallback) =>

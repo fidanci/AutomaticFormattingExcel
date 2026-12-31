@@ -6,13 +6,14 @@ using Excel = Microsoft.Office.Interop.Excel;
 
 namespace AutomaticFormatting
 {
-    /// <summary>Excel-DNA entry point, the commands and the automatic mode.</summary>
+    /// <summary>Excel-DNA entry point, the commands and what runs while the user types.</summary>
     public sealed class AddIn : IExcelAddIn
     {
         private const string FormatKey = "^+b"; // Ctrl+Shift+B
 
         private static Excel.Application _app;
         private static Excel.Range _changed;
+        private static Timer _afterChange;
 
         public void AutoOpen()
         {
@@ -23,6 +24,12 @@ namespace AutomaticFormatting
                 _app = (Excel.Application)ExcelDnaUtil.Application;
                 _app.OnKey(FormatKey, "AutomaticFormatting.Format");
                 _app.SheetChange += OnSheetChange;
+                _app.SheetSelectionChange += OnSelectionChange;
+                _app.SheetActivate += OnSheetActivate;
+                _app.WindowActivate += OnWindowActivate;
+                _afterChange = new Timer { Interval = 30 };
+                _afterChange.Tick += AfterChange;
+                CellSizer.Watch(_app);
             });
         }
 
@@ -31,39 +38,89 @@ namespace AutomaticFormatting
         internal static void Stop()
         {
             if (_app == null) return;
+            _afterChange.Dispose();
             _app.SheetChange -= OnSheetChange;
+            _app.SheetSelectionChange -= OnSelectionChange;
+            _app.SheetActivate -= OnSheetActivate;
+            _app.WindowActivate -= OnWindowActivate;
             try { _app.OnKey(FormatKey); } catch (COMException) { }
-            Snapshot.CloseScratch();
             _app = null;
+            _changed = null;
+            CellSizer.Release();
+            UndoHistory.Clear();
+            Snapshot.CloseScratch();
+            ReleaseExcelObjects();
+        }
+
+        /// <summary>
+        /// Lets go of every Excel object .NET still holds. Otherwise Excel stays in memory after its window
+        /// closes, or crashes when .NET releases an object that Excel has already destroyed.
+        /// </summary>
+        private static void ReleaseExcelObjects()
+        {
+            for (int pass = 0; pass < 2; pass++) // the first pass can free objects that hold others
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+            Marshal.CleanupUnusedObjectsInCurrentContext();
         }
 
         [ExcelCommand(Name = "AutomaticFormatting.Format")]
         public static void Format()
         {
             string message = Formatter.FormatSelection(_app);
+            CellSizer.Watch(_app);
             if (message != null)
                 MessageBox.Show(new ExcelWindow(), message, "Otomatik Biçim", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         [ExcelCommand(Name = "AutomaticFormatting.Undo")]
-        public static void Undo() => Formatter.Undo(_app);
+        public static void Undo()
+        {
+            UndoHistory.Undo(_app);
+            CellSizer.Watch(_app);
+        }
+
+        internal static void SetResize(bool on)
+        {
+            Settings.SetResize(on);
+            ExcelAsyncUtil.QueueAsMacro(() => { if (_app != null) CellSizer.Watch(_app); });
+        }
+
+        private static void OnSelectionChange(object sheet, Excel.Range target) => CellSizer.Watch(_app);
+        private static void OnSheetActivate(object sheet) => CellSizer.Watch(_app);
+        private static void OnWindowActivate(Excel.Workbook book, Excel.Window window) => CellSizer.Watch(_app);
 
         private static void OnSheetChange(object sheet, Excel.Range target)
         {
-            if (!Settings.Auto) return;
-            // One run per burst of changes, after Excel has finished the edit.
-            bool queued = _changed != null;
+            if (!Settings.Auto && !Settings.Resize) return;
+            CellSizer.Changed(target);
             _changed = target;
-            if (!queued) ExcelAsyncUtil.QueueAsMacro(FormatChanged);
+            _afterChange.Start();
         }
 
-        private static void FormatChanged()
+        /// <summary>
+        /// Runs once per burst of changes. This is a timer and not a macro on purpose: Excel's own commands
+        /// keep the undo list only when they do not come from a macro.
+        /// </summary>
+        private static void AfterChange(object sender, EventArgs e)
         {
+            if (_app == null || Control.MouseButtons != MouseButtons.None) return;
+            try { if (!_app.CommandBars.GetEnabledMso("FileNewDefault")) return; } // the user is typing; try again
+            catch (COMException) { return; }
+
+            _afterChange.Stop();
             var changed = _changed;
             _changed = null;
-            if (_app == null || changed == null) return;
-            try { Formatter.FormatChanged(_app, changed); }
+            try
+            {
+                var typed = CellSizer.TakeTyped(_app);
+                if (typed != null && !(Settings.Auto && Formatter.FormatChanged(_app, changed)) && Settings.Resize)
+                    CellSizer.Resize(_app, typed);
+            }
             catch (COMException) { } // the cells, the sheet or the workbook are gone by now
+            CellSizer.Watch(_app);
         }
 
         private sealed class ExcelWindow : IWin32Window

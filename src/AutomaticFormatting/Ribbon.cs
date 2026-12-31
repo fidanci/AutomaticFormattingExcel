@@ -29,8 +29,11 @@ namespace AutomaticFormatting
           <checkBox id='FreezeCheck' label='Başlığı dondur' screentip='Başlığı dondur'
                     supertip='Tablo ekrana sığmıyorsa başlık satırı kaydırırken yerinde kalır.'
                     getPressed='GetPressed' onAction='OnToggle' />
+          <checkBox id='ResizeCheck' label='Yazdıkça boyutlandır' screentip='Yazdıkça boyutlandır'
+                    supertip='Hücreye yazdığınız metne göre sütunu ve satırı büyütür ya da küçültür. Çok uzun metni alt satıra kaydırır.'
+                    getPressed='GetPressed' onAction='OnToggle' />
           <checkBox id='AutoCheck' label='Kendiliğinden biçimle' screentip='Kendiliğinden biçimle'
-                    supertip='Tablo yazdığınızda ya da yapıştırdığınızda kendiliğinden çalışır. Her çalıştığında daha önceki işlemlerinizin Geri Al geçmişi silinir.'
+                    supertip='Tablo yazdığınızda ya da yapıştırdığınızda kendiliğinden çalışır. Çalıştığında Geri Al yazdıklarınızı geri alır, ancak yapıştırma ve elle biçimleme gibi daha önceki işlemleri geri alamaz.'
                     getPressed='GetPressed' onAction='OnToggle' />
         </group>
       </tab>
@@ -43,6 +46,7 @@ namespace AutomaticFormatting
         // Excel does not call AutoClose on exit; held-open event connections would keep it running.
         public override void OnBeginShutdown(ref Array custom)
         {
+            _ui = null;
             AddIn.Stop();
             base.OnBeginShutdown(ref custom);
         }
@@ -50,11 +54,13 @@ namespace AutomaticFormatting
         public void OnFormat(IRibbonControl control) => ExcelAsyncUtil.QueueAsMacro(AddIn.Format);
 
         public bool GetPressed(IRibbonControl control) =>
-            control.Id == "AutoCheck" ? Settings.Auto : Settings.FreezeHeader;
+            control.Id == "AutoCheck" ? Settings.Auto :
+            control.Id == "ResizeCheck" ? Settings.Resize : Settings.FreezeHeader;
 
         public void OnToggle(IRibbonControl control, bool pressed)
         {
             if (control.Id == "AutoCheck") Settings.SetAuto(pressed);
+            else if (control.Id == "ResizeCheck") AddIn.SetResize(pressed);
             else Settings.SetFreezeHeader(pressed);
         }
 

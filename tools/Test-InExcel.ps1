@@ -1,7 +1,26 @@
-﻿# Runs the built add-in in its own instance of real Excel. The two parts are independent; run them at the same time.
+﻿# Runs the built add-in in its own instance of real Excel. The parts are independent; run them at the same time.
 # Does not touch the Excel windows that are already open. The user's settings are put back right after loading.
-param([ValidateSet('manual', 'auto')][string]$Part, [string]$Shots)
+param([ValidateSet('manual', 'auto', 'typing')][string]$Part, [string]$Shots, [switch]$Automate)
 . "$PSScriptRoot\ExcelHost.ps1"
+if (-not $Automate) {
+    # The checks run in a process of their own, so that nobody else holds Excel's objects when its window is
+    # closed here, the way a user does it. A crash also ends Excel, so its exit code is checked too.
+    $failed = 1; $process = $null
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Automate -Part $Part @(if ($Shots) { '-Shots', $Shots }) | ForEach-Object {
+        if ($_ -match '^excel (\d+) (\d+) failed (\d+)$') {
+            $process = Get-Process -Id $Matches[1]; [void]$process.Handle; $window = [IntPtr][long]$Matches[2]; $failed = [int]$Matches[3]
+        } else { $_ }
+    }
+    if ($process) {
+        [XlHost]::Close($window)
+        $closed = $process.WaitForExit(20000)
+        $exit = if ($closed) { '0x{0:X}' -f $process.ExitCode } else { 'still open' }
+        if ($exit -eq '0x0') { 'OK    Excel closes completely and without a crash' } else { $failed++; "FAIL  Excel closes completely and without a crash  pid $($process.Id) $exit" }
+    }
+    Remove-Item "$env:TEMP\AutomaticFormattingTest\$Part-*.csv" -ErrorAction SilentlyContinue
+    "failed: $failed"
+    exit $failed
+}
 $xll = Resolve-Path "$PSScriptRoot\..\src\AutomaticFormatting\bin\Release\net48\publish\AutomaticFormatting64-packed.xll" -ErrorAction SilentlyContinue
 if (-not $xll) { $xll = Get-ChildItem "$PSScriptRoot\..\src\AutomaticFormatting\bin\Release" -Recurse -Filter '*64*packed.xll' | Select-Object -First 1 -ExpandProperty FullName }
 $key = 'HKCU:\Software\AutomaticFormatting'
@@ -58,11 +77,19 @@ function Test-Manual($m) {
     # --- undo, through Excel's own Undo
     $ws = $m.Worksheets.Add(); Fill $ws @(@('Ürün', 'Adet'), @('Kalem', 5), @('Defter', 7))
     $ws.Range('B2').Interior.ThemeColor = 6; $ws.Range('A2').Borders.Item(9).LineStyle = 1; $ws.Rows.Item(3).RowHeight = 33
-    $area = $ws.Range('A1:B3'); $before = Look $area; [void]$ws.Range('A1').Select()
+    $area = $ws.Range('A1:B3'); $before = Look $area; [void]$ws.Range('A3').Select()
     [void]$m.Run('AutomaticFormatting.Format'); $changed = (Look $area) -ne $before
     Undo-LikeUser $m
     $after = Look $area
+    Check 'undo keeps the selected cell' ($m.Selection.Address($false, $false) -eq 'A3') $m.Selection.Address($false, $false)
+    [void]$ws.Range('A1:B3').Select(); [void]$ws.Range('B2').Activate(); [void]$m.Run('AutomaticFormatting.Format'); Undo-LikeUser $m
+    Check 'undo keeps a selected area and its active cell' ($m.Selection.Address($false, $false) -eq 'A1:B3' -and $m.ActiveCell.Address($false, $false) -eq 'B2')
     Check 'Excel Undo restores the old look' ($changed -and $after -eq $before) $(if ($after -ne $before) { "`n$before`n--`n$after" })
+
+    # --- rows of different heights all get the usual height
+    $ws = $m.Worksheets.Add(); Fill $ws @(@('Ürün', 'Not'), @('Kalem', 'a'), @('Defter', $long), @('Silgi', 'b')); [void]$ws.Range('A2').Select()
+    [void]$m.Run('AutomaticFormatting.Format')
+    Check 'low rows raised next to a tall one' ($ws.Range('A2').RowHeight -eq 18 -and $ws.Range('A3').RowHeight -gt 30 -and $ws.Range('A4').RowHeight -eq 18)
 
     # --- merged title and conditional formatting survive format and undo
     $ws = $m.Worksheets.Add(); Fill $ws @(@('Rapor'), @('Ürün', 'Adet', 'Tutar'), @('Kalem', 5, 1), @('Defter', 7, 2))
@@ -108,10 +135,128 @@ function Test-Auto($a) {
     $ws.Range('B2').Value2 = 8; Start-Sleep 1
     Check 'auto: filtered table left alone' ($ws.Range('A1').Interior.ColorIndex -eq -4142 -and $ws.Rows.Item(3).Hidden)
 }
+# Types with key messages: only real typing gets into Excel's undo list. Needs no focus.
+function Type-In($m, $address, $text) {
+    $cell = $m.ActiveSheet.Range($address); $want = $text.TrimStart("'")
+    # Excel drops key messages that come right after a call from outside, with or without the add-in (real
+    # keys are never lost), so type again when nothing has arrived.
+    for ($try = 0; $try -lt 8; $try++) {
+        [void]$cell.Select(); Start-Sleep -Milliseconds 150
+        [XlHost]::Type([IntPtr]$m.Hwnd, $text); Start-Sleep -Milliseconds 500
+        try { if ($cell.Formula -ceq $want) { return } } catch { Start-Sleep -Milliseconds 500; if ($cell.Formula -ceq $want) { return } }
+    }
+    throw "typing in $address did not arrive"
+}
+function Undo-Count($m) { $n = $m.CommandBars.FindControl([Type]::Missing, 128).ListCount; if ($n) { $n } else { 0 } }
+function Test-Typing($m) {
+    $long = 'Müşteri teslimattan önce aranacak, fatura şirket adına kesilecek ve kargo ücreti alınmayacak'
+    $ws = $m.Worksheets.Add(); $a2 = $ws.Range('A2'); $std = $ws.StandardWidth
+    Type-In $m 'A2' 'Kısa'
+    Check 'typing: short text changes nothing' ($a2.ColumnWidth -eq $std)
+    Type-In $m 'A2' 'Mekanik Oyuncu Klavyesi'
+    $grown = $a2.ColumnWidth; Check 'typing: column grows' ($grown -gt 20 -and $grown -lt 35 -and -not $a2.WrapText) $grown
+    Type-In $m 'A2' 'Mouse kablosuz'
+    $less = $a2.ColumnWidth; Check 'typing: column shrinks' ($less -lt $grown -and $less -gt $std) $less
+    Undo-LikeUser $m
+    Check 'typing: undo brings back text and width' ($a2.Value2 -eq 'Mekanik Oyuncu Klavyesi' -and $a2.ColumnWidth -eq $grown) "$($a2.Value2) $($a2.ColumnWidth)"
+    Type-In $m 'A2' $long
+    Check 'typing: very long text wraps' ($a2.WrapText -and $a2.ColumnWidth -eq 50 -and $a2.RowHeight -ge 28) "width $($a2.ColumnWidth) height $($a2.RowHeight)"
+    Undo-LikeUser $m
+    Check 'typing: undo of wrapping' ($a2.WrapText -eq $false -and $a2.ColumnWidth -eq $grown -and $a2.RowHeight -lt 20) "$($a2.WrapText) $($a2.ColumnWidth) $($a2.RowHeight)"
+    Type-In $m 'A2' $long; Type-In $m 'A2' 'Kısa'
+    Check 'typing: long to short returns to normal' ($a2.WrapText -eq $false -and $a2.ColumnWidth -eq $std -and $a2.RowHeight -lt 20) "$($a2.WrapText) $($a2.ColumnWidth) $($a2.RowHeight)"
+    Type-In $m 'A2' $long; Type-In $m 'A2' ''
+    Check 'typing: clearing the cell returns to normal' ($a2.ColumnWidth -eq $std -and $a2.RowHeight -lt 20) "$($a2.ColumnWidth) $($a2.RowHeight)"
+
+    Type-In $m 'C1' 'Oldukça uzun bir ürün adı'; Type-In $m 'C2' 'Orta uzunlukta ad'; $w = $ws.Range('C1').ColumnWidth; Type-In $m 'C2' 'Ad'
+    Check 'typing: other texts keep the width they need' ($ws.Range('C1').ColumnWidth -eq $w)
+    $ws.Range('E:E').ColumnWidth = 30; Type-In $m 'E1' 'Ad'; Type-In $m 'E1' 'B'
+    Check 'typing: width set by hand is kept' ($ws.Range('E1').ColumnWidth -eq 30)
+    $ws.Range('G:G').ColumnWidth = 3; Type-In $m 'G1' '123456789'
+    Check 'typing: no ####' ($ws.Range('G1').Text -notlike '*#*' -and $ws.Range('G1').Value2 -eq 123456789) $ws.Range('G1').Text
+    $ws.Range('I1').NumberFormat = '@'; Type-In $m 'I1' '007'; Type-In $m 'I1' 'Uzunca bir metin yazıldı buraya'; Undo-LikeUser $m
+    Check 'typing: undo keeps text that looks like a number' ($ws.Range('I1').Value2 -is [string] -and $ws.Range('I1').Value2 -eq '007')
+    Type-In $m 'K1' "'0012"; Type-In $m 'K1' 'Uzunca bir metin yazıldı buraya'; Undo-LikeUser $m
+    Check 'typing: undo keeps the apostrophe' ($ws.Range('K1').Value2 -is [string] -and $ws.Range('K1').Value2 -eq '0012')
+    Type-In $m 'M1' '=2+3'; Type-In $m 'M1' 'Uzunca bir metin yazıldı buraya'; Undo-LikeUser $m
+    Check 'typing: undo brings back a formula' ($ws.Range('M1').Formula -eq '=2+3')
+
+    # --- the undo list survives: every step known to the add-in
+    $ws = $m.Worksheets.Add(); $start = Look $ws.Range('A1:A5')
+    Type-In $m 'A1' 'Ali'; Type-In $m 'A2' 'Can'; Type-In $m 'A3' 'Mekanik Oyuncu Klavyesi'; Type-In $m 'A4' 'Deniz'; Type-In $m 'A5' $long
+    Check 'undo list: sized' ($ws.Range('A5').WrapText -and $ws.Range('A1').ColumnWidth -eq 50)
+    $seen = 1..5 | ForEach-Object { Undo-LikeUser $m; $m.WorksheetFunction.CountA($ws.Range('A1:A5')) }
+    Check 'undo list: five texts, five times back' (("$seen" -eq '4 3 2 1 0') -and (Look $ws.Range('A1:A5')) -eq $start) "$seen width $($ws.Range('A1').ColumnWidth)"
+    Type-In $m 'A1' 'Yeni ve uzunca bir metin'; Undo-LikeUser $m
+    Check 'undo list: works again afterwards' ($null -eq $ws.Range('A1').Value2 -and $ws.Range('A1').ColumnWidth -eq $std)
+
+    # typed without a pause: the next cell is being edited before the add-in gets its turn
+    $arrived = $false
+    for ($try = 0; $try -lt 15 -and -not $arrived; $try++) {
+        $ws = $m.Worksheets.Add(); [void]$ws.Range('A1').Select(); Start-Sleep -Milliseconds 300
+        'Ali', 'Mekanik Oyuncu Klavyesi', $long | ForEach-Object { [XlHost]::Type([IntPtr]$m.Hwnd, $_) }; Start-Sleep 1
+        $arrived = $ws.Range('A1').Value2 -ceq 'Ali' -and $ws.Range('A2').Value2 -ceq 'Mekanik Oyuncu Klavyesi' -and $ws.Range('A3').Value2 -ceq $long
+    }
+    if ($arrived) {
+        $w = $ws.Range('A1').ColumnWidth; Undo-LikeUser $m; $w1 = $ws.Range('A1').ColumnWidth; Undo-LikeUser $m; $w2 = $ws.Range('A1').ColumnWidth
+        Check 'undo list: fast typing, the width follows each step' ($w -eq 50 -and $w1 -gt 18 -and $w1 -lt 35 -and $w2 -eq $std -and $ws.Range('A1').Value2 -eq 'Ali' -and $null -eq $ws.Range('A2').Value2) "$w $w1 $w2"
+    } else { 'SKIP  undo list: fast typing  Excel dropped the test key messages; try it with a real keyboard' }
+
+    # --- the undo list survives: steps the add-in does not know, so Excel's own commands do the sizing
+    $ws = $m.Worksheets.Add(); Type-In $m 'A1' 'Ali'; [void]$ws.Range('A1').Select(); $m.CommandBars.ExecuteMso('Bold'); Start-Sleep -Milliseconds 300
+    $n = Undo-Count $m; Type-In $m 'A2' 'Mekanik Oyuncu Klavyesi'; $grown = $ws.Range('A2').ColumnWidth
+    Check 'undo list: kept when growing' ((Undo-Count $m) -eq $n + 2 -and $grown -gt 18) "$n -> $(Undo-Count $m) width $grown"
+    Check 'undo list: selection stays with the user' ($m.Selection.Address($false, $false) -eq 'A3') $m.Selection.Address($false, $false)
+    Type-In $m 'A2' 'Mouse kablosuz'
+    Check 'undo list: kept when shrinking' ((Undo-Count $m) -eq $n + 4 -and $ws.Range('A2').ColumnWidth -lt $grown) "$(Undo-Count $m) width $($ws.Range('A2').ColumnWidth)"
+    1..4 | ForEach-Object { Undo-LikeUser $m }
+    Check 'undo list: back to before' ($null -eq $ws.Range('A2').Value2 -and $ws.Range('A2').ColumnWidth -eq $std -and $ws.Range('A1').Font.Bold)
+    Undo-LikeUser $m; Check 'undo list: earlier formatting undone too' ($ws.Range('A1').Font.Bold -eq $false -and $ws.Range('A1').Value2 -eq 'Ali')
+    $ws.Range('C:C').ColumnWidth = 50; [void]$ws.Range('C1').Select(); $m.CommandBars.ExecuteMso('Bold'); Start-Sleep -Milliseconds 300
+    $n = Undo-Count $m; Type-In $m 'C2' $long
+    Check 'undo list: kept when wrapping' ((Undo-Count $m) -gt $n -and $ws.Range('C2').WrapText -and $ws.Range('C2').RowHeight -ge 28) "$n -> $(Undo-Count $m) height $($ws.Range('C2').RowHeight)"
+    while ((Undo-Count $m) -gt 0) { Undo-LikeUser $m }
+    Check 'undo list: wrapping undone' ($ws.Range('C2').WrapText -eq $false -and $null -eq $ws.Range('C2').Value2 -and $ws.Range('C1').Font.Bold -eq $false)
+
+    # --- typing, then the format button, then undo of both
+    $ws = $m.Worksheets.Add(); Type-In $m 'A1' 'Ad'; Type-In $m 'B1' 'Not'; Type-In $m 'A2' 'Ali'; Type-In $m 'B2' '5'
+    [void]$ws.Range('A2').Select(); [void]$m.Run('AutomaticFormatting.Format'); $bold = $ws.Range('A1').Font.Bold
+    Undo-LikeUser $m; $plain = -not $ws.Range('A1').Font.Bold; Undo-LikeUser $m; Undo-LikeUser $m
+    Check 'undo list: typing before the format button can be undone' ($bold -and $plain -and $null -eq $ws.Range('B2').Value2 -and $null -eq $ws.Range('A2').Value2 -and $ws.Range('B1').Value2 -eq 'Not')
+
+    # Pasted blocks are not resized, and can be undone as usual.
+    $ws = $m.Worksheets.Add(); $ws.Range('A1').Value2 = 'eski'; [void]$ws.Range('D1').Select()
+    $ws.Range('D1').Value2 = 'x'; $ws.Range('F1').Value2 = 'Uzunca bir metin yazıldı buraya'
+    # The parts share one clipboard, and another one can end this copy; then copy again.
+    for ($i = 0; $i -lt 10; $i++) { [void]$ws.Range('F1').Copy(); [void]$ws.Range('A1').Select(); if ($m.CutCopyMode -ne 0) { break }; Start-Sleep -Milliseconds 200 }
+    $m.CommandBars.ExecuteMso('Paste'); Start-Sleep 1
+    Check 'typing: paste is not resized' ($ws.Range('A1').Value2 -like 'Uzunca*' -and $ws.Range('A1').ColumnWidth -eq $std)
+    $m.CutCopyMode = 0; Undo-LikeUser $m
+    Check 'typing: paste can still be undone' ($ws.Range('A1').Value2 -eq 'eski') $ws.Range('A1').Value2
+
+    $ws = $m.Worksheets.Add(); Type-In $m 'A1' 'eski'; [void]$ws.Range('A1').Select()
+    Add-Type -AssemblyName System.Windows.Forms
+    for ($i = 0; $i -lt 10 -and $ws.Range('A1').Value2 -notlike 'Uzunca*'; $i++) { # again when another part took the clipboard
+        try { [Windows.Forms.Clipboard]::SetText('Uzunca bir metin buraya geldi'); $m.CommandBars.ExecuteMso('Paste') } catch { }; Start-Sleep 1
+    }
+    $pasted = $ws.Range('A1').Value2; $w = $ws.Range('A1').ColumnWidth
+    Undo-LikeUser $m; if ($ws.Range('A1').Value2 -ne 'eski') { Undo-LikeUser $m } # sized by Excel: the size is a step of its own
+    Check 'text pasted from another program is sized and undone' ($pasted -like 'Uzunca*' -and $w -gt 18 -and $ws.Range('A1').Value2 -eq 'eski' -and $ws.Range('A1').ColumnWidth -eq $std) "$pasted $w -> $($ws.Range('A1').Value2)"
+
+    # --- inside a formatted table
+    $ws = $m.Worksheets.Add(); Fill $ws @(@('Ürün', 'Adet'), @('Kalem', 5), @('Defter', 7)); [void]$ws.Range('A2').Select(); [void]$m.Run('AutomaticFormatting.Format')
+    Type-In $m 'A2' $long
+    Check 'typing: grows inside a table' ($ws.Range('A2').WrapText -and $ws.Range('A2').RowHeight -ge 28 -and $ws.Range('A3').RowHeight -eq 18)
+    Type-In $m 'A2' "$long $long"
+    $tall = $ws.Range('A2').RowHeight; Check 'typing: row grows again' ($tall -ge 55) $tall
+    Type-In $m 'A2' 'Kalem'
+    Check 'typing: shrinks inside a table' ($ws.Range('A2').RowHeight -eq 18 -and $ws.Range('A2').ColumnWidth -lt 15) "$($ws.Range('A2').RowHeight) $($ws.Range('A2').ColumnWidth)"
+}
 $excel = $null
 try {
-    Set-Content "$dir\$Part.csv" 'x' -Encoding ascii
-    $excel = Start-RealExcel "$dir\$Part.csv"
+    # A new name each time: Excel refuses a file that was open when an earlier test run was killed.
+    Set-Content "$dir\$Part-$PID.csv" 'x' -Encoding ascii
+    $excel = Start-RealExcel "$dir\$Part-$PID.csv"
     # The add-in reads its settings when it loads; only one part at a time may set them.
     $mutex = New-Object Threading.Mutex $false, 'AutomaticFormattingTest'
     [void]$mutex.WaitOne()
@@ -119,7 +264,10 @@ try {
     try {
         New-Item $key -Force | Out-Null
         Set-ItemProperty $key Auto ([int]($Part -eq 'auto')) -Type DWord
-        Check 'load' $excel.App.RegisterXLL("$xll")
+        Set-ItemProperty $key Resize ([int]($Part -eq 'typing')) -Type DWord
+        $others = @($excel.Process.Modules | Where-Object { $_.FileName -like '*.xll' }).Count
+    Check 'no other add-in loaded' ($others -eq 0) $others
+    Check 'load' $excel.App.RegisterXLL("$xll")
         Start-Sleep 1
     }
     finally {
@@ -127,15 +275,12 @@ try {
         if ($old) { New-Item $key | Out-Null; foreach ($p in $old.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' }) { Set-ItemProperty $key $p.Name $p.Value } }
         $mutex.ReleaseMutex()
     }
-    if ($Part -eq 'manual') { Test-Manual $excel.App } else { Test-Auto $excel.App }
+    switch ($Part) { 'manual' { Test-Manual $excel.App } 'auto' { Test-Auto $excel.App } 'typing' { Test-Typing $excel.App } }
 }
 catch { $script:failed++; "ERROR $($_ | Out-String)" }
 finally {
     if ($excel) {
-        $excel.App.DisplayAlerts = $false
-        $excel.App.Quit()
-        "Excel process $($excel.Process.Id)" # closes once this script has ended and released it
+        foreach ($book in $excel.App.Workbooks) { $book.Saved = $true } # no question about saving when it closes
+        "excel $($excel.Process.Id) $($excel.App.Hwnd) failed $script:failed"
     }
 }
-"failed: $script:failed"
-exit $script:failed

@@ -10,6 +10,15 @@ public static class XlHost {
         [MarshalAs(UnmanagedType.IDispatch)] out object obj);
     [DllImport("user32.dll")] static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    public static void Close(IntPtr window) { PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero); } // WM_CLOSE
+    // Types a text and Enter into the active cell; an empty text presses Delete.
+    public static void Type(IntPtr main, string text) {
+        IntPtr grid = FindWindowEx(FindWindowEx(main, IntPtr.Zero, "XLDESK", null), IntPtr.Zero, "EXCEL7", null);
+        if (text == "") { PostMessage(grid, 0x100, (IntPtr)0x2E, (IntPtr)0x1530001); return; }
+        foreach (char c in text) PostMessage(grid, 0x102, (IntPtr)c, (IntPtr)1);
+        PostMessage(grid, 0x100, (IntPtr)13, (IntPtr)0x1C0001);
+    }
     public static object FromProcess(int processId) {
         IntPtr main = IntPtr.Zero;
         while ((main = FindWindowEx(IntPtr.Zero, main, "XLMAIN", null)) != IntPtr.Zero) {
@@ -31,13 +40,15 @@ public static class XlHost {
 }
 '@
 
+# /automation keeps installed add-ins out, so only the build under test is loaded.
 function Start-RealExcel([string]$csv) {
     $exe = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\excel.exe').'(default)'
-    $p = Start-Process $exe -ArgumentList "/x","`"$csv`"" -PassThru -WindowStyle Maximized
+    $p = Start-Process $exe -ArgumentList "/x","/automation","`"$csv`"" -PassThru -WindowStyle Maximized
     for ($i = 0; $i -lt 60; $i++) {
         Start-Sleep -Milliseconds 500
         $p.Refresh()
-        $app = [XlHost]::FromProcess($p.Id)
+        $app = $null
+        try { $app = [XlHost]::FromProcess($p.Id) } catch { } # Excel is still busy starting; try again
         if ($app) { return @{ Process = $p; App = $app } }
     }
     throw "Excel window not found"
