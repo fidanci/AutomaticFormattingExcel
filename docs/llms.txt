@@ -1,0 +1,56 @@
+# Otomatik Biçim (AutomaticFormatting)
+
+> Excel'de hücreleri siz yazdıkça metne göre boyutlandıran ve tabloları tek tuşla biçimleyen ücretsiz, açık kaynak Türkçe eklenti. Windows, 64 bit Excel.
+
+## Özellikler
+
+- Yazdıkça boyutlandırma: Enter'a basınca sütun ve satır metne göre büyür ya da küçülür, çok uzun metin alt satıra kayar.
+- Tabloyu Biçimle (Ctrl+Shift+B): başlık, kenarlık, hizalama ve hücre boyutları. Değerler ve sayı biçimleri değişmez.
+- Tüm Sayfaları Biçimle: Dosyadaki bütün tabloları tek seferde biçimler. Önce kaç tablo bulduğunu söyleyip sorar.
+- Yazdırmaya Hazırla: Bütün sütunları sayfa genişliğine sığdırır, başlığı her sayfada tekrarlar, sayfa numarası koyar.
+- Tekrarları Göster: Bir sütunda birden fazla geçen değerleri renklendirir. Yeniden basınca renk kalkar.
+- Metinleri Düzelt: Metin kalmış sayıları sayıya çevirir, fazla boşlukları siler. 007 gibi kodlar kod olarak kalır. Önce sorar.
+- Satırları renklendir: Satırlar bir açık bir koyu olur. Kendi boyadığınız hücrelere dokunmaz.
+- Filtre okları: Başlığa filtre koyar; markaya ya da fiyata göre süzersiniz.
+- Başlığı dondur: Uzun listede aşağı inince başlık satırı yerinde kalır.
+- Kendiliğinden biçimle: Tabloyu yazınca ya da yapıştırınca düğmeye basmadan biçimler. Siz açana kadar kapalıdır.
+
+## Sorular
+
+### Excel'de sütunlar yazdıkça kendiliğinden nasıl genişler?
+
+Excel metin yazarken bunu kendisi yapmaz; sütun kenarına her seferinde çift tıklamanız gerekir. Otomatik Biçim kuruluysa hücreye yazıp Enter'a basmanız yeter: sütun ve satır metne göre büyür ya da küçülür.
+
+### Ctrl+Z çalışır mı?
+
+Evet. Yazdıklarınız ve eklentinin yaptıkları Ctrl+Z ile geri alınır. Sınırı şu: bir düğmeye bastıktan sonra, ondan önceki yapıştırma ve elle biçimleme gibi işlemler geri alınamaz. Dar bir sütuna çok uzun metin yazınca da aynısı olur.
+
+### Verilerimi değiştirir mi?
+
+Biçimleme değerlere ve sayı biçimlerine dokunmaz. Değer değiştiren tek düğme Metinleri Düzelt'tir; o da önce ne yapacağını gösterip sorar.
+
+### Listemin bir kısmı biçimlenmedi, neden?
+
+Eklenti, tamamen boş bir satıra ya da sütuna gelince tablonun bittiğini varsayar. Sol üst köşedeki üçgenle bütün sayfayı seçip Tabloyu Biçimle'ye basın; seçili alan tek tablo olarak biçimlenir.
+
+### Hangi Excel'de çalışır?
+
+Windows'ta 64 bit Excel'de çalışır, Microsoft 365 ile denendi. 32 bit Excel, Mac için Excel ve web için Excel desteklenmez. Sürümünüzü Dosya → Hesap → Excel Hakkında bölümünden görebilirsiniz.
+
+### Ücretsiz mi?
+
+Evet. MIT lisansıyla ücretsiz ve açık kaynaklıdır.
+
+### Nasıl güncellerim?
+
+Otomatik Biçim sekmesinde Güncelle'ye basın. Yeni sürüm varsa sorar, GitHub'dan indirip kurar. Siz basmadıkça internete bağlanmaz.
+
+### Nasıl kaldırırım?
+
+Dosya → Seçenekler → Eklentiler → Git penceresinde eklentinin işaretini kaldırın. Excel'i kapattıktan sonra dosyayı silebilirsiniz.
+
+## Bağlantılar
+
+- [Web sitesi](https://fidanci.github.io/AutomaticFormattingExcel/)
+- [Son sürüm](https://github.com/fidanci/AutomaticFormattingExcel/releases/latest)
+- [Kaynak kod](https://github.com/fidanci/AutomaticFormattingExcel)
