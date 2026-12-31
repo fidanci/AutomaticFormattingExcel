@@ -51,3 +51,7 @@ dotnet test -c Release
 ```
 
 Kurulum dosyası `src\AutomaticFormatting\bin\Release\net48\publish\AutomaticFormatting64-packed.xll` olarak oluşur.
+
+## Lisans
+
+[MIT](LICENSE)
