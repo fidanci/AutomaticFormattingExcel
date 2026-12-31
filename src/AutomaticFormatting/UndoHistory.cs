@@ -58,6 +58,9 @@ namespace AutomaticFormatting
             return true;
         }
 
+        /// <summary>Whether Excel can undo something. After a change by a macro its list is empty.</summary>
+        public static bool CanUndo(Excel.Application app) => Count(app, UndoList) > 0;
+
         /// <summary>Call after changing the size through Excel's own commands, which add to its list.</summary>
         public static void SizedByExcel(Excel.Application app) => _length = Count(app, UndoList);
 
@@ -85,7 +88,7 @@ namespace AutomaticFormatting
         public static void DropScratch() => _own.RemoveRange(0, _own.FindLastIndex(s => s.UsesScratch) + 1);
 
         /// <summary>Changes the sheet as one step that can be undone. Returns a message when Excel refuses.</summary>
-        public static string Do(Excel.Application app, string name, Action change, Action undo)
+        public static string Do(Excel.Application app, string name, Action change, Action undo, bool scratch = false)
         {
             return Formatter.Quietly(app, () =>
             {
@@ -100,7 +103,7 @@ namespace AutomaticFormatting
                     finally { Commit(app); }
                     throw;
                 }
-                Commit(app, new UndoStep { Name = name, Undo = () => { undo(); return true; } });
+                Commit(app, new UndoStep { Name = name, UsesScratch = scratch, Undo = () => { undo(); return true; } });
                 return null;
             });
         }

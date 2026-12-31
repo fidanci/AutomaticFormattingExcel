@@ -28,15 +28,26 @@ public static class XlHost {
                     var all = new StringBuilder();
                     EnumChildWindows(box, (h, l) => { var t = new StringBuilder(2000); GetWindowText(h, t, 2000); all.Append(t).Append('|'); return true; }, IntPtr.Zero);
                     Messages.Add(all.ToString());
-                    PostMessage(box, 0x111, (IntPtr)(GetDlgItem(box, 6) != IntPtr.Zero ? 6 : 2), IntPtr.Zero); // Yes, or OK
+                    int answer = GetDlgItem(box, 6) == IntPtr.Zero ? 2 : all.ToString().Contains("açılsın mı") ? 7 : 6; // OK, No or Yes
+                    PostMessage(box, 0x111, (IntPtr)answer, IntPtr.Zero);
                     System.Threading.Thread.Sleep(400);
                     break;
+                }
+                // The dialog for the PDF file, and the add-in's own list of sheets.
+                box = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "#32770", "PDF Olarak Kaydet");
+                if (Owner(box) == processId) { PostMessage(box, 0x111, (IntPtr)1, IntPtr.Zero); System.Threading.Thread.Sleep(400); }
+                for (box = FindWindowEx(IntPtr.Zero, IntPtr.Zero, null, "Otomatik Biçim"); box != IntPtr.Zero; box = FindWindowEx(IntPtr.Zero, box, null, "Otomatik Biçim")) {
+                    if (Owner(box) != processId) continue;
+                    IntPtr button = IntPtr.Zero;
+                    EnumChildWindows(box, (h, l) => { var t = new StringBuilder(200); GetWindowText(h, t, 200); if (t.ToString() == "Karşılaştır") button = h; return true; }, IntPtr.Zero);
+                    if (button != IntPtr.Zero) { Messages.Add("liste"); PostMessage(button, 0xF5, IntPtr.Zero, IntPtr.Zero); System.Threading.Thread.Sleep(400); }
                 }
             }
         });
         thread.IsBackground = true;
         thread.Start();
     }
+    static int Owner(IntPtr window) { uint pid = 0; if (window != IntPtr.Zero) GetWindowThreadProcessId(window, out pid); return (int)pid; }
     public static void Close(IntPtr window) { PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero); } // WM_CLOSE
     // Types a text and Enter into the active cell; an empty text presses Delete.
     public static void Type(IntPtr main, string text) {

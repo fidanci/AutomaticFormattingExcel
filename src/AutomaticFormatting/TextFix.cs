@@ -9,11 +9,12 @@ namespace AutomaticFormatting
     /// <summary>Turns numbers that arrived as text into numbers and removes spaces around texts, after asking.</summary>
     internal static class TextFix
     {
-        private sealed class Change
+        internal sealed class Change
         {
             public Excel.Range Cell;
             public string Old;
-            public object New;
+            public object New; // null when only the look of a date changes
+            public string Format; // for dates, in the letters of this Excel
             public object NumberFormat, Alignment, Prefix;
         }
 
@@ -55,10 +56,35 @@ namespace AutomaticFormatting
             if (changes.Count == 0) return "Düzeltilecek bir şey yok.";
             if (AddIn.Tell(string.Join("\n", lines) + "\n\nDevam edilsin mi?", MessageBoxButtons.YesNo) != DialogResult.Yes) return null;
 
+            return Make(app, "Metinleri Düzelt", changes);
+        }
+
+        /// <summary>Makes the changes as one step that can be undone.</summary>
+        internal static string Make(Excel.Application app, string name, List<Change> changes)
+        {
             var done = new List<Change>();
-            return UndoHistory.Do(app, "Metinleri Düzelt",
-                () => { foreach (var change in changes) Make(change, done); },
-                () => { foreach (var change in done) TakeBack(change); });
+            var widths = new List<(Excel.Range Cell, double Width)>();
+            return UndoHistory.Do(app, name,
+                () =>
+                {
+                    foreach (var change in changes) Make(change, done);
+                    foreach (var column in changes.Where(c => !(c.New is string)).GroupBy(c => c.Cell.Column)) Widen(column, widths);
+                },
+                () =>
+                {
+                    foreach (var change in done) TakeBack(change);
+                    foreach (var (cell, width) in widths) cell.ColumnWidth = width;
+                });
+        }
+
+        /// <summary>Numbers and dates need the whole width where a text could run over its neighbour. Otherwise they show as ####.</summary>
+        private static void Widen(IEnumerable<Change> column, List<(Excel.Range Cell, double Width)> widths)
+        {
+            var cell = column.OrderByDescending(c => Convert.ToString(c.New).Length).First().Cell; // dates are all equally wide
+            if (cell.EntireColumn.Hidden is true || !((string)cell.Text).StartsWith("#")) return;
+            widths.Add((cell, (double)cell.ColumnWidth));
+            cell.Columns.AutoFit();
+            cell.ColumnWidth = (double)cell.ColumnWidth + Formatter.WidthPadding;
         }
 
         private static void Make(Change change, List<Change> done)
@@ -75,7 +101,12 @@ namespace AutomaticFormatting
                 Write(change, text);
                 return;
             }
-            if (cell.NumberFormat as string == "@")
+            if (change.Format != null)
+            {
+                cell.NumberFormatLocal = change.Format;
+                if (change.New == null) return;
+            }
+            else if (cell.NumberFormat as string == "@")
                 cell.NumberFormat = cell.Application.International[Excel.XlApplicationInternational.xlGeneralFormatName]; // "Genel" in Turkish
             cell.Value2 = change.New;
             if (cell.HorizontalAlignment is int side && side == (int)Excel.XlHAlign.xlHAlignLeft)
@@ -84,6 +115,11 @@ namespace AutomaticFormatting
 
         private static void TakeBack(Change change)
         {
+            if (change.New == null)
+            {
+                change.Cell.NumberFormat = change.NumberFormat;
+                return;
+            }
             if (!Equals(change.Cell.Value2 ?? "", change.New)) return; // changed since
             change.Cell.HorizontalAlignment = change.Alignment;
             Write(change, change.Old);

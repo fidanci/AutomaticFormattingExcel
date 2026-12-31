@@ -28,6 +28,9 @@ namespace AutomaticFormatting
             _number = new Regex($@"^-?(0|[1-9][0-9]*|[1-9][0-9]{{0,2}}({t}[0-9]{{3}})+)({d}[0-9]+)?$", RegexOptions.CultureInvariant);
         }
 
+        /// <summary>Whether a heading says that the column holds codes, not amounts.</summary>
+        public static bool IsCode(string heading) => CodeHeading.IsMatch(heading);
+
         public static string Trim(string text) => text.Trim(Spaces);
 
         /// <summary>Null when the text is not surely a number: "007", "1.2.3" or "12 kg".</summary>
@@ -43,7 +46,7 @@ namespace AutomaticFormatting
         /// <summary>Whether the texts in a column are all numbers. Formulas do not count.</summary>
         public bool IsNumbers(string heading, IEnumerable<object> values)
         {
-            if (heading != null && CodeHeading.IsMatch(heading)) return false;
+            if (heading != null && IsCode(heading)) return false;
             bool any = false;
             foreach (object value in values)
             {

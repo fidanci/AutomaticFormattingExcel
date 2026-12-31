@@ -1,12 +1,18 @@
 # Otomatik Biçim (AutomaticFormatting)
 
-> Excel'de hücreleri siz yazdıkça metne göre boyutlandıran ve tabloları tek tuşla biçimleyen ücretsiz, açık kaynak Türkçe eklenti. Windows, 64 bit Excel.
+> Excel'de hücreleri siz yazdıkça metne göre boyutlandıran ve tabloları tek tuşla biçimleyen ücretsiz, açık kaynak Türkçe eklenti. Windows için, 64 ve 32 bit.
 
 ## Özellikler
 
 - Yazdıkça boyutlandırma: Enter'a basınca sütun ve satır metne göre büyür ya da küçülür, çok uzun metin alt satıra kayar.
 - Tabloyu Biçimle (Ctrl+Shift+B): başlık, kenarlık, hizalama ve hücre boyutları. Değerler ve sayı biçimleri değişmez.
 - Tüm Sayfaları Biçimle: Dosyadaki bütün tabloları tek seferde biçimler. Önce kaç tablo bulduğunu söyleyip sorar.
+- Toplam Satırı Ekle: Tutar ve adet gibi sütunların toplamını alta ekler. Filtre kullanınca toplam da ona göre değişir.
+- İki Listeyi Karşılaştır: Eski ve yeni listeyi koda göre karşılaştırır. Eklenen, silinen ve değişen satırları ayrı bir sayfada gösterir.
+- Tekrarları Sil: Kodu tekrar eden satırları siler, ilkini bırakır. Önce kaç satır gideceğini söyleyip sorar.
+- Boş Hücreleri Göster: Girilmemiş bilgileri renklendirir, hangi sütunda kaç boş hücre olduğunu söyler.
+- Tarihleri Düzelt: Karışık yazılmış tarihleri tek biçime çevirir. Gün ile ay karışabiliyorsa sorar.
+- PDF Kaydet: Sayfayı yazdırmaya hazırlar ve PDF dosyası olarak kaydeder. Müşteriye liste göndermek için.
 - Yazdırmaya Hazırla: Bütün sütunları sayfa genişliğine sığdırır, başlığı her sayfada tekrarlar, sayfa numarası koyar.
 - Tekrarları Göster: Bir sütunda birden fazla geçen değerleri renklendirir. Yeniden basınca renk kalkar.
 - Metinleri Düzelt: Metin kalmış sayıları sayıya çevirir, fazla boşlukları siler. 007 gibi kodlar kod olarak kalır. Önce sorar.
@@ -27,7 +33,7 @@ Evet. Yazdıklarınız ve eklentinin yaptıkları Ctrl+Z ile geri alınır. Sın
 
 ### Verilerimi değiştirir mi?
 
-Biçimleme değerlere ve sayı biçimlerine dokunmaz. Değer değiştiren tek düğme Metinleri Düzelt'tir; o da önce ne yapacağını gösterip sorar.
+Biçimleme değerlere ve sayı biçimlerine dokunmaz. Metinleri Düzelt, Tarihleri Düzelt ve Tekrarları Sil verileri değiştirir; üçü de önce ne yapacağını söyleyip sorar.
 
 ### Listemin bir kısmı biçimlenmedi, neden?
 
@@ -35,7 +41,7 @@ Eklenti, tamamen boş bir satıra ya da sütuna gelince tablonun bittiğini vars
 
 ### Hangi Excel'de çalışır?
 
-Windows'ta 64 bit Excel'de çalışır, Microsoft 365 ile denendi. 32 bit Excel, Mac için Excel ve web için Excel desteklenmez. Sürümünüzü Dosya → Hesap → Excel Hakkında bölümünden görebilirsiniz.
+Windows'taki Excel'de çalışır, 64 bit Microsoft 365 ile denendi. 32 bit için de dosya var ama henüz 32 bit bir Excel'de denenmedi. Mac ve web için Excel desteklenmez.
 
 ### Ücretsiz mi?
 

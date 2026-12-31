@@ -83,6 +83,6 @@ namespace AutomaticFormatting
             for (int r = from; r <= to; r++) yield return values[r, column];
         }
 
-        private static bool IsBlank(object value) => value == null || value is string s && string.IsNullOrWhiteSpace(s);
+        internal static bool IsBlank(object value) => value == null || value is string s && string.IsNullOrWhiteSpace(s);
     }
 }

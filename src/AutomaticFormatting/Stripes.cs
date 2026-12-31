@@ -30,6 +30,14 @@ namespace AutomaticFormatting
             }
         }
 
+        /// <summary>Whether the second row has a stripe of ours.</summary>
+        public static bool Has(Excel.Range body)
+        {
+            for (int c = 1; body.Rows.Count > 1 && c <= body.Columns.Count; c++)
+                if ((double)((Excel.Range)body.Cells[2, c]).Interior.Color == Formatter.Bgr(Rgb)) return true;
+            return false;
+        }
+
         private static void Clear(Excel.Application app, Excel.Range body)
         {
             if (body.CountLarge == 1) // Replace would search the whole sheet

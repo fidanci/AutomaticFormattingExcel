@@ -1,6 +1,6 @@
 ﻿# Runs the built add-in in its own instance of real Excel. The parts are independent; run them at the same time.
 # Does not touch the Excel windows that are already open. The user's settings are put back right after loading.
-param([ValidateSet('manual', 'auto', 'typing', 'tools')][string]$Part, [string]$Shots, [switch]$Automate)
+param([ValidateSet('manual', 'auto', 'typing', 'tools', 'lists', 'paste')][string]$Part, [string]$Shots, [switch]$Automate)
 . "$PSScriptRoot\ExcelHost.ps1"
 if (-not $Automate) {
     # The checks run in a process of their own, so that nobody else holds Excel's objects when its window is
@@ -234,14 +234,14 @@ function Test-Typing($m) {
     Undo-LikeUser $m; $plain = -not $ws.Range('A1').Font.Bold; Undo-LikeUser $m; Undo-LikeUser $m
     Check 'undo list: typing before the format button can be undone' ($bold -and $plain -and $null -eq $ws.Range('B2').Value2 -and $null -eq $ws.Range('A2').Value2 -and $ws.Range('B1').Value2 -eq 'Not')
 
-    # Pasted blocks are not resized, and can be undone as usual.
+    # A pasted text widens its column, and both can be undone.
     $ws = $m.Worksheets.Add(); $ws.Range('A1').Value2 = 'eski'; [void]$ws.Range('D1').Select()
     $ws.Range('D1').Value2 = 'x'; $ws.Range('F1').Value2 = 'Uzunca bir metin yazıldı buraya'
     # The parts share one clipboard, and another one can end this copy; then copy again.
     for ($i = 0; $i -lt 10; $i++) { [void]$ws.Range('F1').Copy(); [void]$ws.Range('A1').Select(); if ($m.CutCopyMode -ne 0) { break }; Start-Sleep -Milliseconds 200 }
     $m.CommandBars.ExecuteMso('Paste'); Start-Sleep 1
-    Check 'typing: paste is not resized' ($ws.Range('A1').Value2 -like 'Uzunca*' -and $ws.Range('A1').ColumnWidth -eq $std)
-    $m.CutCopyMode = 0; Undo-LikeUser $m
+    Check 'typing: paste is sized' ($ws.Range('A1').Value2 -like 'Uzunca*' -and $ws.Range('A1').ColumnWidth -gt 20) $ws.Range('A1').ColumnWidth
+    $m.CutCopyMode = 0; Undo-LikeUser $m; Undo-LikeUser $m
     Check 'typing: paste can still be undone' ($ws.Range('A1').Value2 -eq 'eski') $ws.Range('A1').Value2
 
     $ws = $m.Worksheets.Add(); Type-In $m 'A1' 'eski'; [void]$ws.Range('A1').Select()
@@ -334,6 +334,126 @@ function Test-Tools($excel) {
     $now = ($ws.Range('A1:F4').Cells | ForEach-Object { "$($_.Value2)/$($_.Value2.GetType().Name)/$($_.NumberFormat)/$($_.HorizontalAlignment)" }) -join '|'
     Check 'fix: undo' ($now -eq $old) $(if ($now -ne $old) { "`n$old`n$now" })
 }
+function Said { if ([XlHost]::Messages.Count) { [XlHost]::Messages[[XlHost]::Messages.Count - 1] } }
+function Cells-Of($range) { ($range.Cells | ForEach-Object { "$($_.Formula)/$($_.NumberFormat)/$($_.HorizontalAlignment)" }) -join '|' }
+function Test-Lists($m) {
+    $plain = -4142; $amount = "#$($m.International(4))##0$($m.International(3))00"
+    # --- total row: under a formatted table with a filter, with a code, a unit price and a date column
+    $ws = $m.ActiveSheet; [void]$ws.Cells.Clear()
+    Fill $ws @(@('Stok Kodu', 'Marka', 'Adet', 'Birim Fiyat', 'Tutar', 'Tarih'), @(101, 'x', 5, 10, 50, 46143), @(102, 'y', 7, 10, 70, 46144), @(103, 'x', 9, 10, 9999999, 46145))
+    $ws.Range('F2:F4').NumberFormatLocal = 'gg.aa.yyyy'; $ws.Range('E2:E4').NumberFormatLocal = $amount
+    [void]$ws.Range('A2').Select(); [void]$m.Run('AutomaticFormatting.Format'); $area = $ws.Range('A1:F5'); $before = Look $area; $cells = Cells-Of $area
+    [void]$m.Run('AutomaticFormatting.AddTotal')
+    Check 'total: sums amounts only' ($ws.Range('A5').Value2 -eq 'Toplam' -and $ws.Range('C5').Value2 -eq 21 -and $ws.Range('E5').Value2 -eq 10000119 -and $null -eq $ws.Range('D5').Value2 -and $null -eq $ws.Range('F5').Value2) (Said)
+    Check 'total: look' ($ws.Range('A5').Font.Bold -and $ws.Range('A5').Borders.Item(8).Weight -eq -4138 -and $ws.Range('E5').Text -notlike '*#*' -and $ws.Range('E5').NumberFormat -eq $ws.Range('E4').NumberFormat) "$($ws.Range('E5').Text) $($ws.Range('E5').NumberFormat) $($ws.Range('E4').NumberFormat) $($ws.Range('A5').Borders.Item(8).Weight)"
+    [void]$ws.Range('A1').AutoFilter(2, 'x')
+    Check 'total: follows the filter and stays in view' ($ws.Range('C5').Value2 -eq 14 -and -not $ws.Rows.Item(5).Hidden -and $ws.Rows.Item(3).Hidden) $ws.Range('C5').Value2
+    $ws.ShowAllData(); [void]$m.Run('AutomaticFormatting.AddTotal'); Check 'total: not twice' ((Said) -match 'zaten var' -and $null -eq $ws.Range('A6').Value2)
+    [void]$m.Run('AutomaticFormatting.Undo'); Check 'total: undo' ((Look $area) -eq $before -and (Cells-Of $area) -eq $cells) (Compare-Object ($before -split "`n") ((Look $area) -split "`n") | Out-String)
+    [void]$m.Run('AutomaticFormatting.Undo'); Check 'total: the formatting before it can be undone too' ($ws.Range('A1').Interior.ColorIndex -eq $plain)
+    $ws = $m.Worksheets.Add(); Fill $ws @(@('Ürün', 'Adet'), @('Kalem', 5), @('Defter', 7)); $list = $ws.ListObjects.Add(1, $ws.Range('A1:B3'), $null, 1)
+    [void]$ws.Range('A2').Select(); [void]$m.Run('AutomaticFormatting.AddTotal')
+    Check 'total: Excel table' ($list.ShowTotals -and $ws.Range('B4').Value2 -eq 12 -and $ws.Range('A4').Value2 -eq 'Toplam') $ws.Range('B4').Value2
+    Undo-LikeUser $m; Check 'total: undo in an Excel table' (-not $list.ShowTotals -and $null -eq $ws.Range('B4').Value2)
+
+    # --- delete duplicates: codes as text, a formula column, a total under it, a sum on another sheet, a list below
+    $ws = $m.Worksheets.Add(); $ws.Range('A2:A7').NumberFormat = '@'
+    $ws.Range('A1:D1').Value2 = [object[]]('Kod', 'Ad', 'Adet', 'Çift')
+    $rows = @(@('007', 'Kalem', 1), @('8', 'Defter', 2), @('007', 'Kalem', 1), @('9', 'Silgi', 3), @('8', 'Başka ad', 4), @($null, 'Kodsuz', 5))
+    for ($r = 0; $r -lt 6; $r++) { for ($c = 0; $c -lt 3; $c++) { if ($null -ne $rows[$r][$c]) { $ws.Cells.Item($r + 2, $c + 1).Formula = [string]$rows[$r][$c] } }; $ws.Cells.Item($r + 2, 4).Formula = "=C$($r + 2)*2" }
+    $ws.Range('A8').Value2 = 'Toplam'; $ws.Range('C8').Formula = '=SUM(C2:C7)'; $ws.Range('A11').Value2 = 'alt'; $ws.Range('F4').Value2 = 'yan'
+    [void]$ws.Range('A2').Select(); [void]$m.Run('AutomaticFormatting.Format'); $ws.Rows.Item(5).RowHeight = 40; $ws.Range('B6').Interior.Color = 255
+    $o = $m.Worksheets.Add(); $o.Range('A1').Formula = "=SUM('$($ws.Name)'!C4:C6)"; $o.Range('A2').Formula = "='$($ws.Name)'!C6"; $ws.Activate()
+    $area = $ws.Range('A1:F11'); $before = Look $area; $cells = Cells-Of $area; [void]$ws.Range('A4').Select()
+    [void]$m.Run('AutomaticFormatting.DeleteDuplicates')
+    $asked = [XlHost]::Messages[[XlHost]::Messages.Count - 2]
+    Check 'delete duplicates: asks, and warns about a different row' ($asked -match '2 satır silinecek' -and $asked -match '1 tanesinde') $asked
+    Check 'delete duplicates: first ones and rows without a code stay' ($ws.Range('A2').Value2 -eq '007' -and $ws.Range('A2').Value2 -is [string] -and $ws.Range('A3').Value2 -eq '8' -and $ws.Range('A4').Value2 -eq '9' -and $ws.Range('B5').Value2 -eq 'Kodsuz' -and $ws.Range('C6').Value2 -eq 11 -and $ws.Range('D4').Value2 -eq 6)
+    Check 'delete duplicates: heights move along, side column stays' ($ws.Rows.Item(4).RowHeight -eq 40 -and $ws.Range('F4').Value2 -eq 'yan' -and $ws.Range('A9').Value2 -eq 'alt') $ws.Rows.Item(4).RowHeight
+    Undo-LikeUser $m
+    Check 'delete duplicates: undo brings all back' ((Cells-Of $area) -eq $cells -and $ws.Range('C8').Value2 -eq 16 -and $ws.Range('A4').Value2 -is [string]) $(if ((Cells-Of $area) -ne $cells) { "`n$cells`n$(Cells-Of $area)" })
+    Check 'delete duplicates: undo brings the look back' ((Look $area) -eq $before) $(if ((Look $area) -ne $before) { "`n$before`n--`n$(Look $area)" })
+    Check 'delete duplicates: undo mends formulas on another sheet' ($o.Range('A1').Value2 -eq 8 -and $o.Range('A2').Value2 -eq 4) "$($o.Range('A1').Formula) $($o.Range('A2').Formula)"
+    $ws = $m.Worksheets.Add(); Fill $ws @(@('Kod', 'Adet'), @('a', 1), @('b', 2), @('b', 2), @('a', 1)); $list = $ws.ListObjects.Add(1, $ws.Range('A1:B5'), $null, 1); $cells = Cells-Of $ws.Range('A1:B6')
+    [void]$ws.Range('A2').Select(); [void]$m.Run('AutomaticFormatting.DeleteDuplicates'); $left = $list.ListRows.Count; Undo-LikeUser $m
+    Check 'delete duplicates: Excel table' ($left -eq 2 -and $list.ListRows.Count -eq 4 -and (Cells-Of $ws.Range('A1:B6')) -eq $cells) "$left $($list.ListRows.Count)"
+    $ws = $m.Worksheets.Add(); $ws.Range('A1:C1').Value2 = 'Baslik'; $ws.Range('A2:C20001').Formula = '=MOD(ROW(),7000)'; $ws.Range('A2:C20001').Value2 = $ws.Range('A2:C20001').Value2
+    [void]$ws.Range('A2').Select(); $t = [Diagnostics.Stopwatch]::StartNew(); [void]$m.Run('AutomaticFormatting.DeleteDuplicates'); $t.Stop()
+    Check 'delete duplicates: 13,000 rows under 8 s' ($t.ElapsedMilliseconds -lt 8000 -and $ws.UsedRange.Rows.Count -eq 7001) "$($t.ElapsedMilliseconds) ms, $($ws.UsedRange.Rows.Count) rows"
+
+    # --- empty cells
+    $ws = $m.Worksheets.Add(); Fill $ws @(@('Kod', 'Marka', 'Adet'), @('a', $null, 1), @($null, ' ', 2), @('c', 'x', $null), @('Toplam', $null, 3)); [void]$ws.Range('A2').Select()
+    [void]$m.Run('AutomaticFormatting.ShowBlanks')
+    $shown = 2..5 | ForEach-Object { $r = $_; 1..3 | Where-Object { $ws.Cells.Item($r, $_).DisplayFormat.Interior.ColorIndex -ne $plain } | ForEach-Object { "$r,$_" } }
+    Check 'blanks: colored and counted, not in the total row' ("$shown" -eq '2,2 3,1 3,2 4,3' -and (Said) -match 'Marka: 2') "$shown $(Said)"
+    [void]$m.Run('AutomaticFormatting.ShowBlanks'); $gone = $ws.Cells.FormatConditions.Count; Undo-LikeUser $m; $back = $ws.Cells.FormatConditions.Count; Undo-LikeUser $m
+    Check 'blanks: second press, undo of both' ($gone -eq 0 -and $back -eq 1 -and $ws.Cells.FormatConditions.Count -eq 0) "$gone $back"
+
+    # --- dates
+    $ws = $m.Worksheets.Add(); $ws.Range('A1:E4').NumberFormat = '@'
+    $rows = @(@('Tarih', 'Teslim', 'Karışık', 'Boyut', 'Ay başta'), @('1.5.26', '01/05/2026', '13/05/2026', '1-2', '05/13/2026'), @('2026-12-31', '02/06/2026', '05/13/2026', '3-4', '05/01/2026'), @('3 Mayıs 2026', $null, '01/02/2026', 'x', '12/31/2026'))
+    for ($r = 0; $r -lt 4; $r++) { for ($c = 0; $c -lt 5; $c++) { if ($null -ne $rows[$r][$c]) { $ws.Cells.Item($r + 1, $c + 1).Value2 = $rows[$r][$c] } } }
+    $ws.Range('A5').NumberFormatLocal = 'g aaaa yyyy'; $ws.Range('A5').Value2 = 46150; $ws.Range('D5').Value2 = 'y'; $cells = Cells-Of $ws.Range('A1:E5')
+    [void]$ws.Range('A2').Select(); $n = [XlHost]::Messages.Count; [void]$m.Run('AutomaticFormatting.FixDates')
+    Check 'dates: turned into dates that look the same' ((2..5 | ForEach-Object { $ws.Cells.Item($_, 1).Text }) -join ' ' -eq '01.05.2026 31.12.2026 03.05.2026 08.05.2026' -and $ws.Range('A2').Value2 -is [double]) ((2..5 | ForEach-Object { $ws.Cells.Item($_, 1).Text }) -join ' ')
+    Check 'dates: asks when day and month can be mixed up' ([XlHost]::Messages[$n] -match 'Teslim' -and $ws.Range('B2').Text -eq '01.05.2026') $ws.Range('B2').Text
+    Check 'dates: month first is found out' ($ws.Range('E2').Text -eq '13.05.2026' -and $ws.Range('E3').Text -eq '01.05.2026') $ws.Range('E3').Text
+    Check 'dates: a mixed column and other texts are left alone' ($ws.Range('C2').Value2 -eq '13/05/2026' -and $ws.Range('D2').Value2 -eq '1-2' -and (Said) -match 'Karışık') (Said)
+    Undo-LikeUser $m; Check 'dates: undo' ((Cells-Of $ws.Range('A1:E5')) -eq $cells -and $ws.Columns.Item(2).ColumnWidth -eq $ws.StandardWidth) "`n$cells`n$(Cells-Of $ws.Range('A1:E5'))"
+
+    # --- compare: two sheets of a new file, then a choice between three
+    $book = $m.Workbooks.Add(); $old = $book.Worksheets.Item(1); $old.Name = 'Eski liste'; $new = $book.Worksheets.Add(); $new.Name = 'Yeni liste'
+    foreach ($s in $old, $new) { $s.Range('A1:A9').NumberFormat = '@' }
+    Fill $old @(@('Stok Kodu', 'Ad', 'Fiyat', 'Eski not'), @('007', 'Kalem', 10, 'a'), @('8', 'Defter', 20, 'b'), @('9', 'Silgi', 30, 'c'), @('9', 'Silgi', 31, 'c'))
+    Fill $new @(@('Ad', 'Stok Kodu', 'Fiyat'), @('Kalem', '007', 12.5), @('Silgi', '9', 30), @('Cetvel', '10', 40)); $new.Range('B2').Value2 = "'007"; $new.Range('C2:C4').NumberFormatLocal = $amount
+    $m.Workbooks | Where-Object { $_.Name -ne $book.Name } | ForEach-Object { $_.Windows.Item(1).Visible = $false }
+    $new.Activate(); [void]$new.Range('A2').Select(); $was = (Cells-Of $old.UsedRange) + (Cells-Of $new.UsedRange); [void]$m.Run('AutomaticFormatting.Compare')
+    $r = $m.ActiveSheet; $got = 2..5 | ForEach-Object { $row = $_; (1..4 | ForEach-Object { $r.Cells.Item($row, $_).Text }) -join ';' }
+    $d = $m.International(3)
+    Check 'compare: differences on a new sheet' ($r.Name -eq 'Karşılaştırma' -and ($got -join '|') -eq "Eski;Kalem;007;10${d}00|Yeni;Kalem;007;12${d}50|Eklendi;Cetvel;10;40${d}00|Silindi;Defter;8;20${d}00") ($got -join '|')
+    Check 'compare: changed cell colored, code stays text' ($r.Range('D3').Interior.Color -eq 0x99E6FF -and $r.Range('B3').Interior.Color -ne 0x99E6FF -and $r.Range('C2').Value2 -is [string] -and $r.Range('A4').Interior.Color -eq 0xDCF0D5)
+    Check 'compare: counts and notes' ((Said) -match 'Eklenen: 1' -and (Said) -match 'Silinen: 1' -and (Said) -match 'De.i.en: 1' -and (Said) -match '1 satır' -and (Said) -match 'Eski not') (Said)
+    Check 'compare: the lists stay as they are' ($was -eq (Cells-Of $old.UsedRange) + (Cells-Of $new.UsedRange))
+    Undo-LikeUser $m; Check 'compare: undo removes the sheet' ($book.Worksheets.Count -eq 2 -and $m.ActiveSheet.Name -eq 'Yeni liste')
+    $third = $book.Worksheets.Add([Type]::Missing, $book.Worksheets.Item(2)); Fill $third @(@('Stok Kodu', 'Fiyat'), @('A1', 1)); $new.Activate(); $n = [XlHost]::Messages.Count
+    [void]$m.Run('AutomaticFormatting.Compare'); Check 'compare: choice when there are several lists' ([XlHost]::Messages[$n] -eq 'liste' -and $m.ActiveSheet.Name -eq 'Karşılaştırma') ([XlHost]::Messages[$n])
+
+    # --- PDF, next to the saved file
+    $file = "$dir\pdf-$PID.xlsx"; $m.DisplayAlerts = $false; $book.SaveAs($file, 51); $m.DisplayAlerts = $true; $new.Activate(); [void]$new.Range('A2').Select(); $pdf = "$dir\pdf-$PID - Yeni liste.pdf"
+    $t = [Diagnostics.Stopwatch]::StartNew(); [void]$m.Run('AutomaticFormatting.SavePdf'); $t.Stop()
+    Check 'pdf: saved' ((Test-Path -LiteralPath $pdf) -and (Get-Content -LiteralPath $pdf -TotalCount 1) -like '%PDF*') "$($t.ElapsedMilliseconds) ms $(Said)"
+    $book.Close($false); Remove-Item -LiteralPath $file, $pdf -ErrorAction SilentlyContinue
+    foreach ($b in $m.Workbooks) { if (-not $b.IsAddin) { $b.Windows.Item(1).Visible = $true } }
+}
+function Test-Paste($m) {
+    $long = 'Uzun bir açıklama metni ' * 6; $src = $m.ActiveSheet; [void]$src.Cells.Clear(); $std = $src.StandardWidth
+    Fill $src @(@('Kod', 'Stok Adı', 'Tutar', 'Not', 'Uzun'), @('a', 'Mekanik oyuncu klavyesi', 1234567, 'x', $long), @('b', 'Kalem', 5, 'y', 'Orta uzunlukta bir metin yazıldı buraya'))
+    $src.Range('C2:C3').NumberFormatLocal = "#$($m.International(4))##0$($m.International(3))00"; $src.Columns.Item(3).ColumnWidth = 20
+    function Paste-In($ws, $from, $to) {
+        for ($i = 0; $i -lt 10; $i++) { [void]$from.Copy(); $ws.Activate(); [void]$ws.Range($to).Select(); if ($m.CutCopyMode -ne 0) { break }; Start-Sleep -Milliseconds 200 }
+        $m.CommandBars.ExecuteMso('Paste'); Start-Sleep 1
+    }
+    $ws = $m.Worksheets.Add(); $ws.Range('B9').Value2 = 'eski'; Paste-In $ws $src.Range('A1:E3') 'B2'
+    $w = 2..6 | ForEach-Object { $ws.Columns.Item($_).ColumnWidth }
+    Check 'paste: columns fit' ($w[0] -eq $std -and $w[1] -gt 18 -and $ws.Range('D3').Text -notlike '*#*' -and $w[3] -eq $std) "$w $($ws.Range('D3').Text)"
+    Check 'paste: selection and copy mode stay' ($m.Selection.Address($false, $false) -eq 'B2:F4' -and $m.CutCopyMode -eq 1) "$($m.Selection.Address($false, $false)) $($m.CutCopyMode)"
+    [void]$ws.Range('B12').Select(); $m.CommandBars.ExecuteMso('Paste'); Start-Sleep 1; Check 'paste: the same copy can be pasted again' ($ws.Range('C13').Value2 -like 'Mekanik*')
+    $m.CutCopyMode = 0; for ($i = 0; $i -lt 12 -and (Undo-Count $m) -gt 0; $i++) { Undo-LikeUser $m }
+    Check 'paste: undone completely' ($null -eq $ws.Range('C3').Value2 -and $ws.Columns.Item(3).ColumnWidth -eq $std -and $ws.Range('B9').Value2 -eq 'eski') "$i steps $($ws.Columns.Item(3).ColumnWidth)"
+    # from another program
+    $ws = $m.Worksheets.Add(); [void]$ws.Range('A1').Select(); Add-Type -AssemblyName System.Windows.Forms
+    for ($i = 0; $i -lt 10 -and $ws.Range('A1').Value2 -ne 'Not'; $i++) { try { [Windows.Forms.Clipboard]::SetText("Not`tAd`r`n$long`tAli`r`nOrta uzunlukta bir metin yazıldı buraya`tCan"); $m.CommandBars.ExecuteMso('Paste') } catch { }; Start-Sleep 1 }
+    Check 'paste: long text wrapped at a usual width' ($ws.Columns.Item(1).ColumnWidth -gt 25 -and $ws.Columns.Item(1).ColumnWidth -le 52 -and $ws.Range('A2').WrapText -and $ws.Range('A2').RowHeight -ge 28 -and $ws.Range('A2').RowHeight -lt 120) "$($ws.Columns.Item(1).ColumnWidth) $($ws.Range('A2').RowHeight)"
+    for ($i = 0; $i -lt 6 -and (Undo-Count $m) -gt 0; $i++) { Undo-LikeUser $m }; Check 'paste: wrapping undone too' ($null -eq $ws.Range('A2').Value2 -and $ws.Range('A2').WrapText -eq $false -and $ws.Columns.Item(1).ColumnWidth -eq $std) "$i steps"
+    $ws = $m.Worksheets.Add(); $ws.Range('A5').Value2 = 'x'; $ws.Columns.Item(1).ColumnWidth = 40; Paste-In $ws $src.Range('A1:A3') 'A1'
+    Check 'paste: a wide column is not narrowed' ($ws.Columns.Item(1).ColumnWidth -eq 40)
+    $ws = $m.Worksheets.Add(); $m.CutCopyMode = 0; $ws.Range('A1').Value2 = 'Makronun yazdığı uzunca bir metin'; $ws.Range('A2:A3').Value2 = 'Makronun yazdığı uzunca bir metin'; Start-Sleep 1
+    Check 'paste: cells filled by a macro are left alone' ($ws.Columns.Item(1).ColumnWidth -eq $std)
+    $src.Range('A5').Value2 = 'baslik'; $src.Range('A6:D20005').Formula = '=REPT("abc ",MOD(ROW(),9)+1)'; $src.Range('A6:D20005').Value2 = $src.Range('A6:D20005').Value2
+    $ws = $m.Worksheets.Add(); $t = [Diagnostics.Stopwatch]::StartNew(); Paste-In $ws $src.Range('A5:D20005') 'A1'; for ($i = 0; $i -lt 50 -and $ws.Columns.Item(4).ColumnWidth -eq $std; $i++) { Start-Sleep -Milliseconds 100 }; $t.Stop()
+    Check 'paste: 80,000 cells under 5 s' ($ws.Columns.Item(4).ColumnWidth -gt 25 -and $t.ElapsedMilliseconds -lt 5000) "$($t.ElapsedMilliseconds) ms width $($ws.Columns.Item(4).ColumnWidth)"
+    $m.CutCopyMode = 0
+}
 $excel = $null
 try {
     # A new name each time: Excel refuses a file that was open when an earlier test run was killed.
@@ -347,7 +467,7 @@ try {
     try {
         New-Item $key -Force | Out-Null
         Set-ItemProperty $key Auto ([int]($Part -eq 'auto')) -Type DWord
-        Set-ItemProperty $key Resize ([int]($Part -eq 'typing')) -Type DWord
+        Set-ItemProperty $key Resize ([int]($Part -in 'typing', 'paste')) -Type DWord
         $others = @($excel.Process.Modules | Where-Object { $_.FileName -like '*.xll' }).Count
     Check 'no other add-in loaded' ($others -eq 0) $others
     Check 'load' $excel.App.RegisterXLL("$xll")
@@ -358,7 +478,7 @@ try {
         if ($old) { New-Item $key | Out-Null; foreach ($p in $old.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' }) { Set-ItemProperty $key $p.Name $p.Value } }
         $mutex.ReleaseMutex()
     }
-    switch ($Part) { 'manual' { Test-Manual $excel.App } 'auto' { Test-Auto $excel.App } 'typing' { Test-Typing $excel.App } 'tools' { Test-Tools $excel } }
+    switch ($Part) { 'manual' { Test-Manual $excel.App } 'auto' { Test-Auto $excel.App } 'typing' { Test-Typing $excel.App } 'tools' { Test-Tools $excel } 'lists' { Test-Lists $excel.App } 'paste' { Test-Paste $excel.App } }
 }
 catch { $script:failed++; "ERROR $($_ | Out-String)" }
 finally {

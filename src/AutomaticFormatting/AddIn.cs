@@ -85,6 +85,24 @@ namespace AutomaticFormatting
         [ExcelCommand(Name = "AutomaticFormatting.FixTexts")]
         public static void FixTexts() => Run(TextFix.Apply);
 
+        [ExcelCommand(Name = "AutomaticFormatting.FixDates")]
+        public static void FixDates() => Run(DateFix.Apply);
+
+        [ExcelCommand(Name = "AutomaticFormatting.AddTotal")]
+        public static void AddTotal() => Run(TotalRow.Add);
+
+        [ExcelCommand(Name = "AutomaticFormatting.DeleteDuplicates")]
+        public static void DeleteDuplicates() => Run(DuplicateRows.Delete);
+
+        [ExcelCommand(Name = "AutomaticFormatting.ShowBlanks")]
+        public static void ShowBlanks() => Run(Blanks.Toggle);
+
+        [ExcelCommand(Name = "AutomaticFormatting.Compare")]
+        public static void Compare() => Run(Comparison.Run);
+
+        [ExcelCommand(Name = "AutomaticFormatting.SavePdf")]
+        public static void SavePdf() => Run(Pdf.Save);
+
         private static void Run(Func<Excel.Application, string> command)
         {
             string message;
@@ -94,8 +112,10 @@ namespace AutomaticFormatting
             if (message != null) Tell(message);
         }
 
+        internal static IWin32Window Window => new ExcelWindow();
+
         internal static DialogResult Tell(string message, MessageBoxButtons buttons = MessageBoxButtons.OK) =>
-            MessageBox.Show(new ExcelWindow(), message, "Otomatik Biçim", buttons, MessageBoxIcon.Information);
+            MessageBox.Show(Window, message, "Otomatik Biçim", buttons, MessageBoxIcon.Information);
 
         [ExcelCommand(Name = "AutomaticFormatting.Update")]
         public static void Update()
@@ -162,9 +182,13 @@ namespace AutomaticFormatting
             _changed = null;
             try
             {
-                var typed = CellSizer.TakeTyped(_app);
+                var typed = CellSizer.TakeTyped(_app, out var pasted);
                 if (typed != null && !(Settings.Auto && Formatter.FormatChanged(_app, changed)) && Settings.Resize)
+                {
                     CellSizer.Resize(_app, typed);
+                    // A macro that fills cells leaves Excel nothing to undo; only the user's own changes are sized.
+                    if (pasted != null && UndoHistory.CanUndo(_app)) PasteSizer.Resize(_app, pasted);
+                }
             }
             catch (COMException) { } // the cells, the sheet or the workbook are gone by now
             CellSizer.Watch(_app);

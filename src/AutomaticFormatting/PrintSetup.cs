@@ -12,7 +12,13 @@ namespace AutomaticFormatting
         {
             string message = Formatter.Selected(app, out var range, out var table);
             if (message != null) return message;
-            message = Formatter.Prepare(range, table, out var job);
+            return Set(app, range, table) ??
+                "Sayfa yazdırmaya hazır: bütün sütunlar sayfaya sığar, başlık her sayfada tekrarlanır.\n\nGörmek için Ctrl+P'ye basın.";
+        }
+
+        internal static string Set(Excel.Application app, Excel.Range range, Excel.ListObject table)
+        {
+            string message = Formatter.Prepare(range, table, out var job);
             if (message != null) return message;
 
             var page = range.Worksheet.PageSetup;
@@ -24,7 +30,7 @@ namespace AutomaticFormatting
             string header = job.Header > 0 ? ((Excel.Range)range.Rows[job.Header]).EntireRow.Address : titles;
             bool landscape = (double)range.Worksheet.UsedRange.Width > PortraitWidth;
 
-            message = UndoHistory.Do(app, "Yazdırmaya Hazırla", () => AtOnce(app, () =>
+            return UndoHistory.Do(app, "Yazdırmaya Hazırla", () => AtOnce(app, () =>
             {
                 page.Zoom = false;
                 page.FitToPagesWide = 1;
@@ -44,7 +50,6 @@ namespace AutomaticFormatting
                 page.RightMargin = right;
                 page.CenterFooter = footer;
             }));
-            return message ?? "Sayfa yazdırmaya hazır: bütün sütunlar sayfaya sığar, başlık her sayfada tekrarlanır.\n\nGörmek için Ctrl+P'ye basın.";
         }
 
         /// <summary>Sends the settings to the printer driver together; one by one takes seconds.</summary>

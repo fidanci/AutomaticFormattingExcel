@@ -32,7 +32,7 @@ namespace AutomaticFormatting
         }
 
         /// <summary>Finds the blocks of cells on a sheet that look like tables. Returns why the sheet is left out.</summary>
-        private static string Find(Excel.Worksheet sheet, List<Formatter.Job> jobs)
+        internal static string Find(Excel.Worksheet sheet, List<Formatter.Job> jobs)
         {
             var used = sheet.UsedRange;
             if (used.CountLarge == 1) return null; // empty

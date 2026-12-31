@@ -22,6 +22,7 @@ namespace AutomaticFormatting
         private static State _active;
         private static readonly List<State> _typed = new List<State>();
         private static bool _otherChanges;
+        private static Excel.Range _pasted;
 
         /// <summary>Remembers the active cell before the user types in it.</summary>
         public static void Watch(Excel.Application app)
@@ -37,7 +38,7 @@ namespace AutomaticFormatting
             catch (COMException) { } // a chart sheet or no workbook
         }
 
-        /// <summary>Notes a change. Only typing in the watched cell counts; pasted blocks and other macros do not.</summary>
+        /// <summary>Notes a change. Typing in the watched cell can be taken back here; anything else counts as pasted.</summary>
         public static void Changed(Excel.Range target)
         {
             if (_active != null && target.CountLarge == 1 && target.Address[External: true] == _active.Address)
@@ -46,13 +47,18 @@ namespace AutomaticFormatting
                 _typed.Add(_active);
             }
             else
+            {
                 _otherChanges = true;
+                _pasted = target;
+            }
             _active = null;
         }
 
         /// <summary>Hands over the cells typed in since the last call; null when the changes came from Undo or Redo.</summary>
-        public static List<State> TakeTyped(Excel.Application app)
+        public static List<State> TakeTyped(Excel.Application app, out Excel.Range pasted)
         {
+            pasted = _pasted;
+            _pasted = null;
             var typed = new List<State>(_typed);
             bool others = _otherChanges;
             _typed.Clear();
@@ -97,6 +103,7 @@ namespace AutomaticFormatting
         {
             _typed.Clear();
             _otherChanges = false;
+            _pasted = null;
             _active = null;
         }
 

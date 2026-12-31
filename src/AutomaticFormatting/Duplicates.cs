@@ -15,23 +15,39 @@ namespace AutomaticFormatting
 
         public static string Toggle(Excel.Application app)
         {
-            string message = Formatter.Selected(app, out var range, out var table);
+            string message = Column(app, out _, out _, out var cells, out string name);
             if (message != null) return message;
-            message = Formatter.Prepare(range, table, out var job);
-            if (message != null) return message;
-
-            int column = app.ActiveCell.Column - range.Column + 1;
-            int last = range.Rows.Count - (Formatter.HasTotal(range, job.Header) ? 1 : 0);
-            if (last <= job.Header) return "Burada veri yok.";
-            var cells = range.Worksheet.Range[range.Cells[job.Header + 1, column], range.Cells[last, column]];
             if (Rule(cells) != null)
                 return UndoHistory.Do(app, "Tekrar Rengini Kaldır", () => Remove(cells), () => { if (Rule(cells) == null) Add(cells); });
 
             int count = Count(Formatter.Values(cells));
-            string name = job.Header > 0 ? "\"" + ((Excel.Range)range.Cells[job.Header, column]).Text + "\" sütununda" : "Bu sütunda";
             if (count == 0) return name + " tekrar eden değer yok.";
             message = UndoHistory.Do(app, "Tekrarları Göster", () => Add(cells), () => Remove(cells));
             return message ?? $"{name} {count} hücre tekrar ediyor ve renklendirildi.\n\nRengi kaldırmak için düğmeye yeniden basın.";
+        }
+
+        /// <summary>Finds the data cells of the active column in the table. Returns a message when there are none.</summary>
+        internal static string Column(Excel.Application app, out Excel.Range range, out Excel.ListObject table, out Excel.Range cells, out string name)
+        {
+            cells = null;
+            name = null;
+            string message = Formatter.Selected(app, out range, out table);
+            if (message != null) return message;
+            message = Formatter.Prepare(range, table, out var job);
+            if (message != null) return message;
+            int column = app.ActiveCell.Column - range.Column + 1;
+            int last = range.Rows.Count - (Formatter.HasTotal(range, job.Header) ? 1 : 0);
+            if (last <= job.Header) return "Burada veri yok.";
+            cells = range.Worksheet.Range[range.Cells[job.Header + 1, column], range.Cells[last, column]];
+            name = job.Header > 0 ? "\"" + ((Excel.Range)range.Cells[job.Header, column]).Text + "\" sütununda" : "Bu sütunda";
+            return null;
+        }
+
+        /// <summary>What two equal cells have in common; null for an empty cell or an error.</summary>
+        internal static string Key(object value)
+        {
+            string key = Convert.ToString(value, CultureInfo.InvariantCulture);
+            return key == "" || value is int ? null : key; // Value2 returns cell errors as int
         }
 
         /// <summary>How many cells hold a value that another one holds too. Like Excel, ignores upper and lower case.</summary>
@@ -40,8 +56,8 @@ namespace AutomaticFormatting
             var seen = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
             foreach (object value in values)
             {
-                string key = Convert.ToString(value, CultureInfo.InvariantCulture);
-                if (key == "" || value is int) continue; // Value2 returns cell errors as int
+                string key = Key(value);
+                if (key == null) continue;
                 seen.TryGetValue(key, out int times);
                 seen[key] = times + 1;
             }

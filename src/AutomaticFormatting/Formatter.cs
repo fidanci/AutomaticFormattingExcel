@@ -126,7 +126,7 @@ namespace AutomaticFormatting
         {
             var head = (Excel.Range)range.Rows[header];
             bool ours = head.Interior.Color is double fill && head.Font.Bold is true &&
-                        Array.Exists(Settings.Colors, c => Bgr(c) == (int)fill);
+                        Settings.IsHeaderColor(Bgr((int)fill));
             bool plain = IsNone(head.Interior.ColorIndex) && IsNone(head.Borders.LineStyle);
             return ours ? !IsBordered(changed) : plain;
         }
@@ -137,14 +137,40 @@ namespace AutomaticFormatting
         internal static bool HasTotal(Excel.Range range, int header)
         {
             int rows = range.Rows.Count;
-            return rows > header + 1 && TableLayout.IsTotalRow(Values((Excel.Range)range.Rows[rows]));
+            var last = (Excel.Range)range.Rows[rows];
+            return rows > header + 1 && (TableLayout.IsTotalRow(Values(last)) || HasSubtotal(last));
+        }
+
+        /// <summary>A row with SUBTOTAL formulas, which Excel leaves out of filtering and sorting.</summary>
+        private static bool HasSubtotal(Excel.Range row)
+        {
+            foreach (object formula in AsArray(row.Formula))
+                if (formula is string text && text.StartsWith("=SUBTOTAL(", StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        internal static void DrawGrid(Excel.Range cells)
+        {
+            cells.Borders.LineStyle = Excel.XlLineStyle.xlContinuous;
+            cells.Borders.Weight = Excel.XlBorderWeight.xlThin;
+            cells.Borders.Color = Bgr(BorderRgb);
+        }
+
+        internal static void StyleTotal(Excel.Range row)
+        {
+            row.Font.Bold = true;
+            var line = row.Borders[Excel.XlBordersIndex.xlEdgeTop];
+            line.LineStyle = Excel.XlLineStyle.xlContinuous;
+            line.Weight = Excel.XlBorderWeight.xlMedium;
+            line.Color = Bgr(Settings.Color);
         }
 
         internal static bool IsBordered(Excel.Range cells) =>
             cells.Borders[Excel.XlBordersIndex.xlEdgeBottom].LineStyle is int bottom && bottom == (int)Excel.XlLineStyle.xlContinuous &&
             cells.Borders[Excel.XlBordersIndex.xlEdgeRight].LineStyle is int right && right == (int)Excel.XlLineStyle.xlContinuous;
 
-        private static void Apply(Excel.Application app, Job job, Snapshot undo)
+        /// <summary>Notes in undo what the old look needs to come back; null when nobody will ask for it.</summary>
+        internal static void Apply(Excel.Application app, Job job, Snapshot undo)
         {
             var range = job.Range;
             var table = job.Table;
@@ -159,31 +185,24 @@ namespace AutomaticFormatting
             grid.VerticalAlignment = Excel.XlVAlign.xlVAlignCenter;
             if (table == null) // an Excel table keeps its own style
             {
-                grid.Borders.LineStyle = Excel.XlLineStyle.xlContinuous;
-                grid.Borders.Weight = Excel.XlBorderWeight.xlThin;
-                grid.Borders.Color = Bgr(BorderRgb);
+                DrawGrid(grid);
                 if (head != null)
                 {
                     head.Interior.Color = Bgr(Settings.Color);
-                    head.Font.Color = 0xFFFFFF;
+                    head.Font.Color = Bgr(Settings.TextColor);
                     head.Font.Bold = true;
                 }
                 Stripes.Apply(app, body, Settings.Stripes);
                 var last = (Excel.Range)range.Rows[rows];
                 bool total = HasTotal(range, header);
-                // A sheet has one filter at most. Excel stretches it over a total row, and sorting would mix that in.
-                if (Settings.Filter && !job.Auto && !total && head != null && rows > header && !sheet.AutoFilterMode)
+                // A sheet has one filter at most. Excel stretches it over a total row, and sorting would mix that in,
+                // unless the row is made of SUBTOTAL formulas.
+                if (Settings.Filter && !job.Auto && (!total || HasSubtotal(last)) && head != null && rows > header && !sheet.AutoFilterMode)
                 {
                     sheet.Range[head, range.Rows[rows]].AutoFilter(1);
-                    undo.FilteredSheet = sheet;
+                    if (undo != null) undo.FilteredSheet = sheet;
                 }
-                if (total)
-                {
-                    last.Font.Bold = true;
-                    var line = last.Borders[Excel.XlBordersIndex.xlEdgeTop];
-                    line.Weight = Excel.XlBorderWeight.xlMedium;
-                    line.Color = Bgr(Settings.Color);
-                }
+                if (total) StyleTotal(last);
             }
 
             bool arrows = head != null && (table != null ? table.ShowAutoFilter : sheet.AutoFilterMode);
@@ -201,7 +220,7 @@ namespace AutomaticFormatting
             foreach (var run in RowRun.Read(body))
                 if (run.Height < BodyHeight) run.Of(body).RowHeight = BodyHeight;
             FitWrapped(body);
-            undo.HideRows(); // setting a height shows a hidden row
+            undo?.HideRows(); // setting a height shows a hidden row
             if (head != null && head.EntireRow.Hidden is false)
             {
                 head.EntireRow.AutoFit();
@@ -302,7 +321,7 @@ namespace AutomaticFormatting
             window.SplitColumn = 0;
             window.SplitRow = head.Row;
             window.FreezePanes = true;
-            undo.FrozenWindow = window;
+            if (undo != null) undo.FrozenWindow = window;
             if (scroll > head.Row) window.ScrollRow = scroll;
         }
 

@@ -4,7 +4,7 @@
     <TargetFramework>net48</TargetFramework>
     <LangVersion>latest</LangVersion>
     <UseWindowsForms>true</UseWindowsForms>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <ExcelAddInName>AutomaticFormatting</ExcelAddInName>
     <ExcelAddInFileName>AutomaticFormatting</ExcelAddInFileName>
     <RunExcelDnaSetDebuggerOptions>false</RunExcelDnaSetDebuggerOptions>

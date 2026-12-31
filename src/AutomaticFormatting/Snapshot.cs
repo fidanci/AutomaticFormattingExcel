@@ -39,7 +39,7 @@ namespace AutomaticFormatting
                 table.Unlist();
             }
             sheet.Cells.ClearContents();
-            _scratch.Saved = true;
+            Saved();
 
             _widths = new double[range.Columns.Count];
             for (int c = 0; c < _widths.Length; c++)
@@ -102,7 +102,10 @@ namespace AutomaticFormatting
             _scratch = null;
         }
 
-        private static Excel.Worksheet EmptyScratchSheet(Excel.Application app)
+        /// <summary>Excel must not ask about saving the scratch workbook.</summary>
+        public static void Saved() => _scratch.Saved = true;
+
+        internal static Excel.Worksheet EmptyScratchSheet(Excel.Application app)
         {
             if (_scratch == null)
             {

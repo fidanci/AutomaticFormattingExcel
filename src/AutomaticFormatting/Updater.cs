@@ -8,7 +8,7 @@ namespace AutomaticFormatting
     internal static class Updater
     {
         private const string Releases = "https://github.com/fidanci/AutomaticFormattingExcel/releases/";
-        private const string FileName = "AutomaticFormatting64.xll";
+        private static readonly string FileName = IntPtr.Size == 8 ? "AutomaticFormatting64.xll" : "AutomaticFormatting32.xll";
         private const int Timeout = 15000;
 
         public static Version Installed
