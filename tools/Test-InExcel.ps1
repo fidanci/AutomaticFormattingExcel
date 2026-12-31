@@ -1,6 +1,6 @@
 ﻿# Runs the built add-in in its own instance of real Excel. The parts are independent; run them at the same time.
 # Does not touch the Excel windows that are already open. The user's settings are put back right after loading.
-param([ValidateSet('manual', 'auto', 'typing')][string]$Part, [string]$Shots, [switch]$Automate)
+param([ValidateSet('manual', 'auto', 'typing', 'tools')][string]$Part, [string]$Shots, [switch]$Automate)
 . "$PSScriptRoot\ExcelHost.ps1"
 if (-not $Automate) {
     # The checks run in a process of their own, so that nobody else holds Excel's objects when its window is
@@ -262,11 +262,84 @@ function Test-Typing($m) {
     Type-In $m 'A2' 'Kalem'
     Check 'typing: shrinks inside a table' ($ws.Range('A2').RowHeight -eq 18 -and $ws.Range('A2').ColumnWidth -lt 15) "$($ws.Range('A2').RowHeight) $($ws.Range('A2').ColumnWidth)"
 }
+function Test-Tools($excel) {
+    $m = $excel.App; $plain = -4142; $stripe = 0xF9F3EE
+    function Said { if ([XlHost]::Messages.Count) { [XlHost]::Messages[[XlHost]::Messages.Count - 1] } }
+
+    # --- stripes and filter arrows
+    $ws = $m.ActiveSheet; [void]$ws.Cells.Clear()
+    Fill $ws @(@('Kod', 'Fiyat Listesi Tutarı'), @('A', 5), @('B', 7), @('C', 9), @('D', 11), @('Toplam', 32))
+    $ws.Range('B3').Interior.Color = 255; $area = $ws.Range('A1:B6'); $before = Look $area
+    [void]$ws.Range('A2').Select(); [void]$m.Run('AutomaticFormatting.Format')
+    Check 'stripes on every second row' ($ws.Range('A3').Interior.Color -eq $stripe -and $ws.Range('A5').Interior.Color -eq $stripe -and $ws.Range('A2').Interior.ColorIndex -eq $plain -and $ws.Range('A4').Interior.ColorIndex -eq $plain)
+    Check 'stripes keep own fill' ($ws.Range('B3').Interior.Color -eq 255)
+    Check 'no filter arrows on a table with a total row' (-not $ws.AutoFilterMode)
+    [void]$ws.Rows.Item(3).Delete(); [void]$m.Run('AutomaticFormatting.Format')
+    Check 'stripes are set right after a row was deleted' ($ws.Range('A2').Interior.ColorIndex -eq $plain -and $ws.Range('A3').Interior.Color -eq $stripe -and $ws.Range('A4').Interior.ColorIndex -eq $plain -and $ws.Range('A5').Interior.Color -eq $stripe)
+    $ws = $m.Worksheets.Add(); Fill $ws @(@('Kod', 'Tutar'), @('A', 5), @('B', 7)); $area = $ws.Range('A1:B3'); $before = Look $area; [void]$ws.Range('A2').Select()
+    [void]$m.Run('AutomaticFormatting.Format'); $on = $ws.AutoFilterMode; $indent = $ws.Range('B1').IndentLevel; [void]$ws.Range('A1:B3').AutoFilter(1, 'A'); # with a filter in use
+    [void]$m.Run('AutomaticFormatting.Undo')
+    Check 'filter arrow does not cover a right-aligned heading' ($indent -eq 2 -and $ws.Range('B1').IndentLevel -eq 0)
+    Check 'undo takes off stripes and filter' ($on -and -not $ws.AutoFilterMode -and (Look $area) -eq $before -and -not $ws.Rows.Item(3).Hidden)
+    $ws = $m.Worksheets.Add(); $ws.Range('A1:J1').Value2 = 'Baslik'; $ws.Range('A2:J20001').Formula = '=ROW()*COLUMN()'; [void]$ws.Range('A2').Select()
+    [void]$m.Run('AutomaticFormatting.Format'); $t = [Diagnostics.Stopwatch]::StartNew(); [void]$m.Run('AutomaticFormatting.Format'); $t.Stop()
+    Check 'second format of 200,000 cells under 6 s' ($t.ElapsedMilliseconds -lt 6000 -and $ws.Range('J20001').Interior.Color -eq $stripe) "$($t.ElapsedMilliseconds) ms"
+
+    # --- all sheets, one of them protected, one empty, one hidden, two tables on one
+    $book = $m.Workbooks.Add(); $s1 = $book.Worksheets.Item(1); while ($book.Worksheets.Count -lt 5) { [void]$book.Worksheets.Add([Type]::Missing, $book.Worksheets.Item($book.Worksheets.Count)) }
+    $s2, $s3, $s4, $s5 = 2..5 | ForEach-Object { $book.Worksheets.Item($_) }
+    Fill $s1 @(@('Ad', 'Tutar'), @('Ali', 5), @('Can', 6), @($null), @('Ürün', 'Adet'), @('Kalem', 1), @('Defter', 2))
+    $s2.Range('A1:C1').Value2 = 'Baslik'; $s2.Range('A2:C300').Value2 = 5
+    Fill $s3 @(@('Ad', 'Tutar'), @('Ali', 5)); $s3.Protect(); Fill $s4 @(@('Ad', 'Tutar'), @('Ali', 5)); $s4.Visible = 0
+    $s1.Activate(); [void]$s1.Range('B2').Select(); $b1 = Look $s1.Range('A1:B7'); $b2 = Look $s2.Range('A1:C4')
+    [void]$m.Run('AutomaticFormatting.FormatAll'); $blue = 0x784E1F
+    Check 'all sheets: asks first and names the skipped one' ((Said) -match '2 sayfada 3 tablo' -and (Said) -match "$($s3.Name): Sayfa korumal") (Said)
+    Check 'all sheets: every table formatted' ($s1.Range('A1').Interior.Color -eq $blue -and $s1.Range('A5').Interior.Color -eq $blue -and $s2.Range('A1').Interior.Color -eq $blue)
+    Check 'all sheets: protected and hidden left alone' ($s3.Range('A1').Interior.ColorIndex -eq $plain -and $s4.Range('A1').Interior.ColorIndex -eq $plain)
+    Check 'all sheets: user stays where he was' ($m.ActiveSheet.Name -eq $s1.Name -and $m.Selection.Address($false, $false) -eq 'B2')
+    Undo-LikeUser $m
+    Check 'all sheets: one undo takes everything back' ((Look $s1.Range('A1:B7')) -eq $b1 -and (Look $s2.Range('A1:C4')) -eq $b2 -and -not $s1.AutoFilterMode -and -not $s2.AutoFilterMode)
+
+    # --- printing
+    $s1.Activate(); $s2.Activate(); [void]$s2.Range('A2').Select(); $p = $s2.PageSetup; $zoom = $p.Zoom
+    $t = [Diagnostics.Stopwatch]::StartNew(); [void]$m.Run('AutomaticFormatting.PreparePrint'); $t.Stop()
+    Check 'print: one page wide, header on each, page number' ($p.Zoom -eq $false -and $p.FitToPagesWide -eq 1 -and $p.FitToPagesTall -eq $false -and $p.PrintTitleRows -eq '$1:$1' -and $p.CenterFooter -eq '&P / &N' -and $p.Orientation -eq 1) "$($p.PrintTitleRows) $($p.CenterFooter) $($t.ElapsedMilliseconds) ms $(Said)"
+    Undo-LikeUser $m
+    Check 'print: undo' ($p.Zoom -eq $zoom -and $p.PrintTitleRows -eq '' -and $p.CenterFooter -eq '') "zoom $($p.Zoom) '$($p.PrintTitleRows)' '$($p.CenterFooter)'"
+
+    # --- duplicates
+    $ws = $book.Worksheets.Add(); Fill $ws @(@('Stok Kodu', 'Adet'), @('A1', 5), @('a1', 5), @('B2', 6), @($null, 6), @($null, 7), @('C3', 8), @('Toplam', 37))
+    [void]$ws.Range('A3').Select(); [void]$m.Run('AutomaticFormatting.ShowDuplicates')
+    $shown = 2..8 | Where-Object { $ws.Cells.Item($_, 1).DisplayFormat.Interior.ColorIndex -ne $plain }
+    Check 'duplicates: colored' ("$shown" -eq '2 3' -and (Said) -match '"Stok Kodu" sütununda 2 hücre') "$shown $(Said)"
+    [void]$m.Run('AutomaticFormatting.ShowDuplicates'); Check 'duplicates: second press takes the color off' ($ws.Cells.FormatConditions.Count -eq 0)
+    Undo-LikeUser $m; $back = $ws.Cells.FormatConditions.Count; Undo-LikeUser $m
+    Check 'duplicates: undo of both' ($back -eq 1 -and $ws.Cells.FormatConditions.Count -eq 0) $back
+    $ws.Range('A3').Value2 = 'D4'; [void]$ws.Range('A3').Select(); [void]$m.Run('AutomaticFormatting.ShowDuplicates')
+    Check 'duplicates: says when there are none' ((Said) -match 'tekrar eden de' -and $ws.Cells.FormatConditions.Count -eq 0)
+
+    # --- numbers that arrived as text
+    $d = $m.International(3); $k = $m.International(4)
+    $ws = $book.Worksheets.Add(); $ws.Range('A1:E4').NumberFormat = '@'
+    $rows = @(@('Stok Kodu', 'Tutar', 'Ad', 'Karışık', 'Boyut'), @('007', "1${k}250${d}50", ' Kalem ', '12', ' 1-2 '), @('12', "75", 'Defter', '007', '3-4'), @('13', " 8${d}5 ", ' =1+1 ', '5', '5-6'))
+    for ($r = 0; $r -lt 4; $r++) { for ($c = 0; $c -lt 5; $c++) { $ws.Cells.Item($r + 1, $c + 1).Value2 = $rows[$r][$c] } }
+    $ws.Range('E1:E4').NumberFormat = $m.International(26); $ws.Range('F1').Value2 = 'Hesap'; $ws.Range('F2:F4').Formula = '="5"'
+    $old = ($ws.Range('A1:F4').Cells | ForEach-Object { "$($_.Value2)/$($_.Value2.GetType().Name)/$($_.NumberFormat)/$($_.HorizontalAlignment)" }) -join '|'
+    [void]$ws.Range('A2').Select(); [void]$m.Run('AutomaticFormatting.FixTexts')
+    Check 'fix: numbers' ($ws.Range('B2').Value2 -is [double] -and $ws.Range('B2').Value2 -eq 1250.5 -and $ws.Range('B3').Value2 -eq 75 -and $ws.Range('B4').Value2 -eq 8.5 -and $ws.Range('B3').Text -eq '75') "$($ws.Range('B3').Text) $(Said)"
+    Check 'fix: codes stay text' ($ws.Range('A2').Value2 -is [string] -and $ws.Range('A2').Value2 -eq '007' -and $ws.Range('A3').Value2 -is [string] -and $ws.Range('D2').Value2 -is [string] -and $ws.Range('D3').Value2 -eq '007')
+    Check 'fix: spaces gone, texts stay texts' ($ws.Range('C2').Value2 -eq 'Kalem' -and $ws.Range('C4').Value2 -eq '=1+1' -and -not $ws.Range('C4').HasFormula -and $ws.Range('E2').Value2 -is [string] -and $ws.Range('E2').Value2 -eq '1-2') "$($ws.Range('C4').Value2) $($ws.Range('E2').Value2)"
+    Check 'fix: formulas untouched' ($ws.Range('F2').Formula -eq '="5"')
+    Undo-LikeUser $m
+    $now = ($ws.Range('A1:F4').Cells | ForEach-Object { "$($_.Value2)/$($_.Value2.GetType().Name)/$($_.NumberFormat)/$($_.HorizontalAlignment)" }) -join '|'
+    Check 'fix: undo' ($now -eq $old) $(if ($now -ne $old) { "`n$old`n$now" })
+}
 $excel = $null
 try {
     # A new name each time: Excel refuses a file that was open when an earlier test run was killed.
     Set-Content "$dir\$Part-$PID.csv" 'x' -Encoding ascii
     $excel = Start-RealExcel "$dir\$Part-$PID.csv"
+    [XlHost]::AnswerMessages($excel.Process.Id)
     # The add-in reads its settings when it loads; only one part at a time may set them.
     $mutex = New-Object Threading.Mutex $false, 'AutomaticFormattingTest'
     [void]$mutex.WaitOne()
@@ -285,7 +358,7 @@ try {
         if ($old) { New-Item $key | Out-Null; foreach ($p in $old.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' }) { Set-ItemProperty $key $p.Name $p.Value } }
         $mutex.ReleaseMutex()
     }
-    switch ($Part) { 'manual' { Test-Manual $excel.App } 'auto' { Test-Auto $excel.App } 'typing' { Test-Typing $excel.App } }
+    switch ($Part) { 'manual' { Test-Manual $excel.App } 'auto' { Test-Auto $excel.App } 'typing' { Test-Typing $excel.App } 'tools' { Test-Tools $excel } }
 }
 catch { $script:failed++; "ERROR $($_ | Out-String)" }
 finally {

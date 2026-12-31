@@ -18,6 +18,10 @@ namespace AutomaticFormatting
         /// <summary>Fit the column and the row to a cell while the user types.</summary>
         public static bool Resize { get; private set; } = true;
         public static bool FreezeHeader { get; private set; } = true;
+        /// <summary>A light fill on every second row.</summary>
+        public static bool Stripes { get; private set; } = true;
+        /// <summary>Filter arrows in the header. Not added while the user types.</summary>
+        public static bool Filter { get; private set; } = true;
 
         public static void Load()
         {
@@ -29,6 +33,8 @@ namespace AutomaticFormatting
                 Auto = Read(key, nameof(Auto), 0) != 0;
                 Resize = Read(key, nameof(Resize), 1) != 0;
                 FreezeHeader = Read(key, nameof(FreezeHeader), 1) != 0;
+                Stripes = Read(key, nameof(Stripes), 1) != 0;
+                Filter = Read(key, nameof(Filter), 1) != 0;
             }
         }
 
@@ -36,6 +42,9 @@ namespace AutomaticFormatting
         public static void SetAuto(bool value) { Auto = value; Write(nameof(Auto), value ? 1 : 0); }
         public static void SetResize(bool value) { Resize = value; Write(nameof(Resize), value ? 1 : 0); }
         public static void SetFreezeHeader(bool value) { FreezeHeader = value; Write(nameof(FreezeHeader), value ? 1 : 0); }
+
+        public static void SetStripes(bool value) { Stripes = value; Write(nameof(Stripes), value ? 1 : 0); }
+        public static void SetFilter(bool value) { Filter = value; Write(nameof(Filter), value ? 1 : 0); }
 
         private static int Read(RegistryKey key, string name, int fallback) =>
             key.GetValue(name) is int value ? value : fallback;

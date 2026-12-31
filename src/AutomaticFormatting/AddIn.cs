@@ -71,14 +71,30 @@ namespace AutomaticFormatting
         }
 
         [ExcelCommand(Name = "AutomaticFormatting.Format")]
-        public static void Format()
+        public static void Format() => Run(Formatter.FormatSelection);
+
+        [ExcelCommand(Name = "AutomaticFormatting.FormatAll")]
+        public static void FormatAll() => Run(AllSheets.Format);
+
+        [ExcelCommand(Name = "AutomaticFormatting.PreparePrint")]
+        public static void PreparePrint() => Run(PrintSetup.Apply);
+
+        [ExcelCommand(Name = "AutomaticFormatting.ShowDuplicates")]
+        public static void ShowDuplicates() => Run(Duplicates.Toggle);
+
+        [ExcelCommand(Name = "AutomaticFormatting.FixTexts")]
+        public static void FixTexts() => Run(TextFix.Apply);
+
+        private static void Run(Func<Excel.Application, string> command)
         {
-            string message = Formatter.FormatSelection(_app);
+            string message;
+            try { message = command(_app); }
+            catch (COMException e) { message = "Excel işlemi kabul etmedi: " + e.Message; }
             CellSizer.Watch(_app);
             if (message != null) Tell(message);
         }
 
-        private static DialogResult Tell(string message, MessageBoxButtons buttons = MessageBoxButtons.OK) =>
+        internal static DialogResult Tell(string message, MessageBoxButtons buttons = MessageBoxButtons.OK) =>
             MessageBox.Show(new ExcelWindow(), message, "Otomatik Biçim", buttons, MessageBoxIcon.Information);
 
         [ExcelCommand(Name = "AutomaticFormatting.Update")]

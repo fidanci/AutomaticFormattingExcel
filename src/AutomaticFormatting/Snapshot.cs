@@ -11,14 +11,18 @@ namespace AutomaticFormatting
     internal sealed class Snapshot
     {
         private static Excel.Workbook _scratch;
+        private static int _used; // sheets of the scratch workbook in use
 
         private readonly Excel.Range _range;
+        private readonly Excel.Worksheet _look;
         private readonly string _address;
         private readonly double[] _widths;
         private readonly List<RowRun> _heights;
 
         /// <summary>Set when formatting froze the panes of this window.</summary>
         public Excel.Window FrozenWindow;
+        /// <summary>Set when formatting put a filter on this sheet.</summary>
+        public Excel.Worksheet FilteredSheet;
 
         /// <summary>Call with events, alerts and screen updating off.</summary>
         public Snapshot(Excel.Range range)
@@ -26,7 +30,7 @@ namespace AutomaticFormatting
             _range = range;
             _address = range.Address;
 
-            var sheet = EmptyScratchSheet(range.Application);
+            var sheet = _look = EmptyScratchSheet(range.Application);
             range.Copy(sheet.Range[_address]);
             // Keep only direct formatting: a table's style belongs to the table, not to its cells.
             foreach (Excel.ListObject table in sheet.ListObjects)
@@ -46,9 +50,14 @@ namespace AutomaticFormatting
         public void Restore()
         {
             var app = _range.Application;
+            if (FilteredSheet != null)
+            {
+                if (FilteredSheet.FilterMode) FilteredSheet.ShowAllData();
+                FilteredSheet.AutoFilterMode = false;
+            }
             var selection = app.Selection as Excel.Range;
             var activeCell = app.ActiveCell;
-            ((Excel.Worksheet)_scratch.Worksheets[1]).Range[_address].Copy();
+            _look.Range[_address].Copy();
             _range.PasteSpecial(Excel.XlPasteType.xlPasteFormats);
             app.CutCopyMode = 0;
             if (selection != null) // pasting selects the whole range; go back to the user's cells
@@ -61,10 +70,13 @@ namespace AutomaticFormatting
                 ((Excel.Range)_range.Columns[c + 1]).ColumnWidth = _widths[c];
             foreach (var run in _heights)
                 run.Of(_range).RowHeight = run.Height;
-            if (FrozenWindow != null)
+            if (FrozenWindow != null) // the panes belong to the sheet the window shows
             {
+                var shown = FrozenWindow.ActiveSheet;
+                _range.Worksheet.Activate();
                 FrozenWindow.FreezePanes = false;
                 FrozenWindow.SplitRow = 0;
+                ((Excel._Worksheet)shown).Activate();
             }
         }
 
@@ -73,6 +85,14 @@ namespace AutomaticFormatting
         {
             foreach (var run in _heights)
                 if (run.Height == 0) run.Of(_range).EntireRow.Hidden = true;
+        }
+
+        /// <summary>Forgets the looks kept so far. Several can be kept after that, each on a sheet of its own.</summary>
+        public static void Begin()
+        {
+            _used = 0;
+            if (_scratch == null) return;
+            while (_scratch.Worksheets.Count > 1) ((Excel.Worksheet)_scratch.Worksheets[2]).Delete();
         }
 
         public static void CloseScratch()
@@ -89,6 +109,8 @@ namespace AutomaticFormatting
                 _scratch = app.Workbooks.Add(Excel.XlWBATemplate.xlWBATWorksheet);
                 _scratch.IsAddin = true; // no window, not in the list of open workbooks
             }
+            if (_used++ > 0)
+                return (Excel.Worksheet)_scratch.Worksheets.Add(After: _scratch.Worksheets[_scratch.Worksheets.Count]);
             var sheet = (Excel.Worksheet)_scratch.Worksheets[1];
             sheet.Cells.Clear();
             return sheet;

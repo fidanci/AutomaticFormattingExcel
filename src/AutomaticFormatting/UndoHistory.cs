@@ -75,11 +75,34 @@ namespace AutomaticFormatting
         {
             if (step != null)
             {
-                if (step.UsesScratch) _own.RemoveRange(0, _own.FindLastIndex(s => s.UsesScratch) + 1);
                 _own.Add(step);
             }
             if (_own.Count > MaxSteps) _own.RemoveRange(0, _own.Count - MaxSteps);
             Register(app);
+        }
+
+        /// <summary>Call before the scratch workbook is used again: what it held can no longer be brought back.</summary>
+        public static void DropScratch() => _own.RemoveRange(0, _own.FindLastIndex(s => s.UsesScratch) + 1);
+
+        /// <summary>Changes the sheet as one step that can be undone. Returns a message when Excel refuses.</summary>
+        public static string Do(Excel.Application app, string name, Action change, Action undo)
+        {
+            return Formatter.Quietly(app, () =>
+            {
+                TakeOver(app);
+                try
+                {
+                    change();
+                }
+                catch
+                {
+                    try { undo(); }
+                    finally { Commit(app); }
+                    throw;
+                }
+                Commit(app, new UndoStep { Name = name, Undo = () => { undo(); return true; } });
+                return null;
+            });
         }
 
         /// <summary>Takes back the newest step. Excel runs this for the add-in's entry in its list.</summary>

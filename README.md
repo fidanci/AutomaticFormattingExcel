@@ -32,13 +32,23 @@ Excel'de hücreleri yazdığınız metne göre boyutlandıran ve tabloları tek 
 | Başlık Rengi | Tablo başlığının rengini seçer. | |
 | Başlığı dondur | Tablo ekrana sığmıyorsa başlık satırı kaydırırken yerinde kalır. | Açık |
 | Yazdıkça boyutlandır | Hücreleri siz yazdıkça boyutlandırır. | Açık |
+| Satırları renklendir | Biçimlerken satırları bir açık bir koyu yapar. Kendi boyadığınız hücrelere dokunmaz. | Açık |
+| Filtre okları | Biçimlerken başlığa filtre okları koyar. Toplam satırı olan tablolara eklenmez. | Açık |
 | Kendiliğinden biçimle | Tablo yazdığınızda ya da yapıştırdığınızda düğmeye basmadan biçimler. | Kapalı |
+
+**Tüm Sayfaları Biçimle:** Açık dosyanın bütün sayfalarındaki tabloları tek seferde biçimler. Önce sorar. Gizli, korumalı ve filtresi açık sayfaları atlar.
+
+## Araçlar
+
+- **Yazdırmaya Hazırla:** Bütün sütunları sayfa genişliğine sığdırır, başlığı her sayfada tekrarlar, sayfa numarası koyar.
+- **Tekrarları Göster:** Bulunduğunuz sütunda birden fazla geçen değerleri renklendirir. Yeniden basınca rengi kaldırır.
+- **Metinleri Düzelt:** Metin olarak gelmiş sayıları sayıya çevirir, baştaki ve sondaki boşlukları siler. Önce ne yapacağını gösterip sorar. Bir sütunu ancak içindeki her değer sayıysa çevirir. `007` gibi kodlar, başlığında "kod", "barkod", "no" gibi sözcükler geçen sütunlar ve 11 haneden uzun sayılar metin kalır.
 
 ## Geri alma
 
 `Ctrl+Z` hem yazdıklarınızı hem eklentinin yaptıklarını geri alır. Sınırları:
 
-- **Tabloyu Biçimle** çalıştıktan sonra, daha önceki yapıştırma ve elle biçimleme gibi işlemler geri alınamaz. Dar bir sütuna çok uzun metin yazıldığında da aynısı olur.
+- **Tabloyu Biçimle** ya da başka bir düğme çalıştıktan sonra, daha önceki yapıştırma ve elle biçimleme gibi işlemler geri alınamaz. Dar bir sütuna çok uzun metin yazıldığında da aynısı olur.
 - Eklentinin geri aldığı bir adım `Ctrl+Y` ile yinelenemez.
 
 ## Derleme

@@ -1,4 +1,4 @@
-# Dev helper: starts real Microsoft Excel and returns its COM Application object
+﻿# Dev helper: starts real Microsoft Excel and returns its COM Application object
 # by window handle, so it works even when the Excel.Application ProgID points elsewhere.
 Add-Type -TypeDefinition @'
 using System;
@@ -11,6 +11,32 @@ public static class XlHost {
     [DllImport("user32.dll")] static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);
+    [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr h, int id);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    // Texts of the message boxes answered so far.
+    public static readonly System.Collections.Generic.List<string> Messages = new System.Collections.Generic.List<string>();
+    // Answers every message box of a process with Yes or OK.
+    public static void AnswerMessages(int processId) {
+        var thread = new System.Threading.Thread(() => {
+            for (;; System.Threading.Thread.Sleep(150)) {
+                IntPtr box = IntPtr.Zero;
+                while ((box = FindWindowEx(IntPtr.Zero, box, "#32770", "Otomatik Biçim")) != IntPtr.Zero) {
+                    uint pid; GetWindowThreadProcessId(box, out pid);
+                    if (pid != processId) continue;
+                    var all = new StringBuilder();
+                    EnumChildWindows(box, (h, l) => { var t = new StringBuilder(2000); GetWindowText(h, t, 2000); all.Append(t).Append('|'); return true; }, IntPtr.Zero);
+                    Messages.Add(all.ToString());
+                    PostMessage(box, 0x111, (IntPtr)(GetDlgItem(box, 6) != IntPtr.Zero ? 6 : 2), IntPtr.Zero); // Yes, or OK
+                    System.Threading.Thread.Sleep(400);
+                    break;
+                }
+            }
+        });
+        thread.IsBackground = true;
+        thread.Start();
+    }
     public static void Close(IntPtr window) { PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero); } // WM_CLOSE
     // Types a text and Enter into the active cell; an empty text presses Delete.
     public static void Type(IntPtr main, string text) {

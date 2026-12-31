@@ -23,6 +23,10 @@ namespace AutomaticFormatting
                   screentip='Tabloyu Biçimle (Ctrl+Shift+B)'
                   supertip='Bulunduğunuz tablonun başlığını, kenarlıklarını, hizalamasını ve hücre boyutlarını düzenler. Değerler ve sayı biçimleri değişmez. Ctrl+Z ile geri alınır.'
                   onAction='OnFormat' />
+          <button id='FormatAllButton' size='large' label='Tüm Sayfaları Biçimle' imageMso='TableStyleNew'
+                  screentip='Tüm Sayfaları Biçimle'
+                  supertip='Açık dosyanın bütün sayfalarındaki tabloları tek seferde biçimler. Önce sorar. Ctrl+Z ile hepsi birden geri alınır.'
+                  onAction='OnFormatAll' />
           <gallery id='ColorGallery' size='large' label='Başlık Rengi' columns='3' itemWidth='16' itemHeight='16'
                    getImage='GetImage' getItemCount='GetItemCount' getItemID='GetItemId' getItemLabel='GetItemLabel'
                    getItemImage='GetItemImage' getSelectedItemIndex='GetSelectedIndex' onAction='OnColor' />
@@ -35,6 +39,23 @@ namespace AutomaticFormatting
           <checkBox id='AutoCheck' label='Kendiliğinden biçimle' screentip='Kendiliğinden biçimle'
                     supertip='Tablo yazdığınızda ya da yapıştırdığınızda kendiliğinden çalışır. Çalıştığında Geri Al yazdıklarınızı geri alır, ancak yapıştırma ve elle biçimleme gibi daha önceki işlemleri geri alamaz.'
                     getPressed='GetPressed' onAction='OnToggle' />
+          <checkBox id='StripesCheck' label='Satırları renklendir' screentip='Satırları renklendir'
+                    supertip='Tabloyu biçimlerken satırları bir açık bir koyu yapar. Kendi boyadığınız hücrelere dokunmaz.'
+                    getPressed='GetPressed' onAction='OnToggle' />
+          <checkBox id='FilterCheck' label='Filtre okları' screentip='Filtre okları'
+                    supertip='Tabloyu biçimlerken başlığa filtre okları koyar. Toplam satırı olan tablolara ve kendiliğinden biçimlemede eklenmez.'
+                    getPressed='GetPressed' onAction='OnToggle' />
+        </group>
+        <group id='ToolsGroup' label='Araçlar'>
+          <button id='PrintButton' size='large' label='Yazdırmaya Hazırla' imageMso='FilePrintPreview' screentip='Yazdırmaya Hazırla'
+                  supertip='Bütün sütunları sayfa genişliğine sığdırır, başlığı her sayfada tekrarlar, sayfa numarası koyar.'
+                  onAction='OnPrint' />
+          <button id='DuplicatesButton' size='large' label='Tekrarları Göster' imageMso='ConditionalFormattingMenu' screentip='Tekrarları Göster'
+                  supertip='Bulunduğunuz sütunda birden fazla geçen değerleri renklendirir. Yeniden basınca rengi kaldırır.'
+                  onAction='OnDuplicates' />
+          <button id='FixButton' size='large' label='Metinleri Düzelt' imageMso='SpellingMenu' screentip='Metinleri Düzelt'
+                  supertip='Metin olarak gelmiş sayıları sayıya çevirir, baştaki ve sondaki boşlukları siler. Kod sütunlarını sayıya çevirmez. Önce ne yapacağını gösterip sorar.'
+                  onAction='OnFixTexts' />
         </group>
         <group id='AddInGroup' label='Eklenti'>
           <button id='UpdateButton' size='large' label='Güncelle' imageMso='Refresh' screentip='Güncelle'
@@ -57,6 +78,10 @@ namespace AutomaticFormatting
 
         public void OnFormat(IRibbonControl control) => ExcelAsyncUtil.QueueAsMacro(AddIn.Format);
 
+        public void OnFormatAll(IRibbonControl control) => ExcelAsyncUtil.QueueAsMacro(AddIn.FormatAll);
+        public void OnPrint(IRibbonControl control) => ExcelAsyncUtil.QueueAsMacro(AddIn.PreparePrint);
+        public void OnDuplicates(IRibbonControl control) => ExcelAsyncUtil.QueueAsMacro(AddIn.ShowDuplicates);
+        public void OnFixTexts(IRibbonControl control) => ExcelAsyncUtil.QueueAsMacro(AddIn.FixTexts);
         public void OnUpdate(IRibbonControl control) => AddIn.Update();
 
         public string GetUpdateTip(IRibbonControl control) =>
@@ -64,12 +89,16 @@ namespace AutomaticFormatting
 
         public bool GetPressed(IRibbonControl control) =>
             control.Id == "AutoCheck" ? Settings.Auto :
-            control.Id == "ResizeCheck" ? Settings.Resize : Settings.FreezeHeader;
+            control.Id == "ResizeCheck" ? Settings.Resize :
+            control.Id == "StripesCheck" ? Settings.Stripes :
+            control.Id == "FilterCheck" ? Settings.Filter : Settings.FreezeHeader;
 
         public void OnToggle(IRibbonControl control, bool pressed)
         {
             if (control.Id == "AutoCheck") Settings.SetAuto(pressed);
             else if (control.Id == "ResizeCheck") AddIn.SetResize(pressed);
+            else if (control.Id == "StripesCheck") Settings.SetStripes(pressed);
+            else if (control.Id == "FilterCheck") Settings.SetFilter(pressed);
             else Settings.SetFreezeHeader(pressed);
         }
 
