@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using ExcelDna.Integration;
@@ -14,10 +16,12 @@ namespace AutomaticFormatting
         private static Excel.Application _app;
         private static Excel.Range _changed;
         private static Timer _afterChange;
+        private static Version _updated; // installed since Excel started
 
         public void AutoOpen()
         {
             Settings.Load();
+            Updater.CleanUp(ExcelDnaUtil.XllPath);
             // Wait until Excel is ready for object-model calls.
             ExcelAsyncUtil.QueueAsMacro(() =>
             {
@@ -71,8 +75,35 @@ namespace AutomaticFormatting
         {
             string message = Formatter.FormatSelection(_app);
             CellSizer.Watch(_app);
-            if (message != null)
-                MessageBox.Show(new ExcelWindow(), message, "Otomatik Biçim", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (message != null) Tell(message);
+        }
+
+        private static DialogResult Tell(string message, MessageBoxButtons buttons = MessageBoxButtons.OK) =>
+            MessageBox.Show(new ExcelWindow(), message, "Otomatik Biçim", buttons, MessageBoxIcon.Information);
+
+        [ExcelCommand(Name = "AutomaticFormatting.Update")]
+        public static void Update()
+        {
+            try
+            {
+                Cursor.Current = Cursors.WaitCursor;
+                var newest = Updater.Newest();
+                if (_updated != null && newest <= _updated)
+                    Tell($"Sürüm {_updated} kuruldu. Kullanmak için bütün Excel pencerelerini kapatıp yeniden açın.");
+                else if (newest <= Updater.Installed)
+                    Tell($"Eklenti güncel. Sürüm: {Updater.Installed}");
+                else if (Tell($"Yeni sürüm var: {newest}. Sizdeki: {Updater.Installed}.\n\nŞimdi güncellensin mi?", MessageBoxButtons.YesNo) == DialogResult.Yes)
+                {
+                    Cursor.Current = Cursors.WaitCursor;
+                    Updater.Install(newest, ExcelDnaUtil.XllPath);
+                    _updated = newest;
+                    Tell($"Sürüm {newest} kuruldu. Dosyalarınızı kaydedin, bütün Excel pencerelerini kapatıp yeniden açın.");
+                }
+            }
+            catch (Exception e) when (e is WebException || e is IOException || e is InvalidDataException || e is UnauthorizedAccessException)
+            {
+                Tell("Güncellenemedi, eklenti eskisi gibi çalışmaya devam ediyor.\n\n" + e.Message);
+            }
         }
 
         [ExcelCommand(Name = "AutomaticFormatting.Undo")]

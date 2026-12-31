@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using Excel = Microsoft.Office.Interop.Excel;
 
@@ -16,7 +15,7 @@ namespace AutomaticFormatting
         private readonly Excel.Range _range;
         private readonly string _address;
         private readonly double[] _widths;
-        private readonly List<Tuple<int, int, double>> _heights = new List<Tuple<int, int, double>>();
+        private readonly List<RowRun> _heights;
 
         /// <summary>Set when formatting froze the panes of this window.</summary>
         public Excel.Window FrozenWindow;
@@ -41,7 +40,7 @@ namespace AutomaticFormatting
             _widths = new double[range.Columns.Count];
             for (int c = 0; c < _widths.Length; c++)
                 _widths[c] = (double)((Excel.Range)range.Columns[c + 1]).ColumnWidth;
-            ReadHeights(1, range.Rows.Count);
+            _heights = RowRun.Read(range);
         }
 
         public void Restore()
@@ -61,12 +60,19 @@ namespace AutomaticFormatting
             for (int c = 0; c < _widths.Length; c++)
                 ((Excel.Range)_range.Columns[c + 1]).ColumnWidth = _widths[c];
             foreach (var run in _heights)
-                Rows(run.Item1, run.Item2).RowHeight = run.Item3;
+                run.Of(_range).RowHeight = run.Height;
             if (FrozenWindow != null)
             {
                 FrozenWindow.FreezePanes = false;
                 FrozenWindow.SplitRow = 0;
             }
+        }
+
+        /// <summary>Hides the rows again that were hidden before.</summary>
+        public void HideRows()
+        {
+            foreach (var run in _heights)
+                if (run.Height == 0) run.Of(_range).EntireRow.Hidden = true;
         }
 
         public static void CloseScratch()
@@ -75,22 +81,6 @@ namespace AutomaticFormatting
             catch (System.Runtime.InteropServices.COMException) { } // Excel is already closing it
             _scratch = null;
         }
-
-        /// <summary>Halves the rows until every part has one height, so even tall ranges take few calls.</summary>
-        private void ReadHeights(int first, int last)
-        {
-            if (Rows(first, last).RowHeight is double height)
-            {
-                _heights.Add(Tuple.Create(first, last, height));
-                return;
-            }
-            int middle = (first + last) / 2;
-            ReadHeights(first, middle);
-            ReadHeights(middle + 1, last);
-        }
-
-        private Excel.Range Rows(int first, int last) =>
-            _range.Worksheet.Range[_range.Rows[first], _range.Rows[last]];
 
         private static Excel.Worksheet EmptyScratchSheet(Excel.Application app)
         {

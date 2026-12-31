@@ -15,7 +15,8 @@ namespace AutomaticFormatting
     internal static class CellSizer
     {
         /// <summary>Space Excel keeps around the text in a cell, and the extra two characters, in points.</summary>
-        private const double Margin = 5, Border = 3.75, Padding = 11;
+        internal const double Margin = 5;
+        private const double Border = 3.75, Padding = 11;
         private const double Tolerance = 3;
 
         private static State _active;
@@ -217,14 +218,7 @@ namespace AutomaticFormatting
         /// <summary>Size of a text in points; with a width, the text is wrapped to it.</summary>
         internal static SizeF TextSize(string text, Font font, double width = 0)
         {
-            using (var bitmap = new Bitmap(1, 1))
-            using (var g = Graphics.FromImage(bitmap))
-            using (var format = new StringFormat(StringFormat.GenericTypographic))
-            {
-                g.PageUnit = GraphicsUnit.Point;
-                format.FormatFlags = StringFormatFlags.MeasureTrailingSpaces;
-                return g.MeasureString(text, font, new SizeF(width > 0 ? (float)width : 1e6f, 1e6f), format);
-            }
+            using (var ruler = new TextRuler()) return ruler.Size(text, font, width);
         }
 
         /// <summary>What a cell held, and its size, before the user typed in it.</summary>

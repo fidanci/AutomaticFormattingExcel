@@ -91,6 +91,16 @@ function Test-Manual($m) {
     [void]$m.Run('AutomaticFormatting.Format')
     Check 'low rows raised next to a tall one' ($ws.Range('A2').RowHeight -eq 18 -and $ws.Range('A3').RowHeight -gt 30 -and $ws.Range('A4').RowHeight -eq 18)
 
+    # --- wrapped texts in a narrow column with rows of a fixed height, as other programs export them; one row is hidden
+    $ws = $m.Worksheets.Add(); $ws.Cells.Font.Name = 'Tahoma'; $ws.Cells.Font.Size = 8
+    Fill $ws @(@('Kod', 'Stok Adı'), @('1', 'HOK EM.9000 ESCORT MERKEZI ÇELIK KAPI KİLİDİ (KARSILIKLI)'), @('2', 'PANİK BAR'), @('3', 'Gizli'), @('4', $long))
+    $ws.Range('B2:B5').WrapText = $true; $ws.Columns.Item(2).ColumnWidth = 30; $ws.Range('A2:A5').RowHeight = 18; $ws.Rows.Item(4).Hidden = $true
+    [void]$ws.Range('A2').Select(); [void]$m.Run('AutomaticFormatting.Format')
+    $have = 2, 3, 5 | ForEach-Object { $ws.Rows.Item($_).RowHeight }; $hidden = $ws.Rows.Item(4).Hidden
+    [void]$ws.Range('A2:A5').EntireRow.AutoFit(); $need = 2, 3, 5 | ForEach-Object { $ws.Rows.Item($_).RowHeight }
+    Check 'exported table: no text is cut off' ($have[0] -ge $need[0] -and $have[1] -ge $need[1] -and $have[2] -ge $need[2] -and $have[2] -lt $need[2] + 12) "have $have need $need"
+    Check 'hidden row stays hidden' $hidden
+
     # --- merged title and conditional formatting survive format and undo
     $ws = $m.Worksheets.Add(); Fill $ws @(@('Rapor'), @('Ürün', 'Adet', 'Tutar'), @('Kalem', 5, 1), @('Defter', 7, 2))
     $ws.Range('A1:C1').Merge(); $rule = $ws.Range('B3:B4').FormatConditions.Add(1, 5, '=6'); $rule.Interior.Color = 255

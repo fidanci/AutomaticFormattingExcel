@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Drawing;
 using System.Runtime.InteropServices;
 using Excel = Microsoft.Office.Interop.Excel;
 
@@ -10,7 +12,9 @@ namespace AutomaticFormatting
         private const int SampleRows = 200;
         private const int LastFreezableHeaderRow = 10;
         private const long AutoCellLimit = 200000;
-        private const double MinWidth = 8, HeaderHeight = 24;
+        private const double MinWidth = 8, HeaderHeight = 24, MaxHeight = 409;
+        private const double LineSpace = 1.12; // Excel's lines are a little higher than the font's own
+        private const double Slack = 1.04; // measured texts can be a little wider than Excel's
         private const string Formatted = "";
         internal const double MaxWidth = 50, WidthPadding = 2, BodyHeight = 18;
         private const int BorderRgb = 0xD9D9D9;
@@ -140,12 +144,11 @@ namespace AutomaticFormatting
                     SizeColumn(app, column, (Excel.Range)body.Columns[c]);
             }
 
-            // Setting a height shows a hidden row, so leave the heights alone when there are any.
-            if (body.EntireRow.Hidden is false)
-            {
-                body.EntireRow.AutoFit();
-                RaiseRows(body, 1, body.Rows.Count);
-            }
+            body.EntireRow.AutoFit();
+            foreach (var run in RowRun.Read(body))
+                if (run.Height < BodyHeight) run.Of(body).RowHeight = BodyHeight;
+            FitWrapped(body);
+            undo.HideRows(); // setting a height shows a hidden row
             if (head != null && head.EntireRow.Hidden is false)
             {
                 head.EntireRow.AutoFit();
@@ -154,18 +157,49 @@ namespace AutomaticFormatting
             }
         }
 
-        /// <summary>Gives low rows the usual height. Halves the rows until every part has one height.</summary>
-        private static void RaiseRows(Excel.Range body, int first, int last)
+        /// <summary>
+        /// Raises the rows that Excel left at the height of one line although a wrapped text in them needs more.
+        /// AutoFit should have done that, but on some computers it does not. Taller rows are left to Excel,
+        /// which knows best where its lines break.
+        /// </summary>
+        private static void FitWrapped(Excel.Range body)
         {
-            var rows = body.Worksheet.Range[body.Rows[first], body.Rows[last]];
-            if (rows.RowHeight is double height)
+            var runs = RowRun.Read(body);
+            var needed = new double[body.Rows.Count + 1]; // the height each row needs; 0 when it has enough
+            using (var ruler = new TextRuler())
+                foreach (Excel.Range column in body.Columns) MeasureWrapped(column, ruler, runs, needed);
+            for (int r = 1; r < needed.Length; r++)
+                if (needed[r] > 0) ((Excel.Range)body.Rows[r]).RowHeight = Math.Min(MaxHeight, needed[r] * LineSpace);
+        }
+
+        private static void MeasureWrapped(Excel.Range column, TextRuler ruler, List<RowRun> runs, double[] needed)
+        {
+            var look = column.Font;
+            object wrap = column.WrapText, merged = column.MergeCells; // neither true nor false when mixed
+            if (wrap is false || merged is true || column.EntireColumn.Hidden is true ||
+                !(look.Name is string name) || !(look.Size is double size)) return;
+            var values = Values(column);
+            double width = ((double)column.Width - CellSizer.Margin) * Slack;
+            using (var font = new Font(name, (float)size, look.Bold is true ? FontStyle.Bold : FontStyle.Regular))
             {
-                if (height < BodyHeight) rows.RowHeight = BodyHeight;
-                return;
+                double line = font.GetHeight(72);
+                foreach (var run in runs)
+                {
+                    if (run.Height == 0 || run.Height >= 2 * line - 0.5) continue; // hidden, or room for two lines
+                    for (int r = run.First; r <= run.Last; r++)
+                    {
+                        if (!(values[r, 1] is string text)) continue;
+                        int count = ruler.Lines(text, font, width);
+                        if (count < 2 || count * line <= needed[r]) continue;
+                        if (!(wrap is true && merged is false))
+                        {
+                            var cell = (Excel.Range)column.Cells[r, 1];
+                            if (!(cell.WrapText is true) || cell.MergeCells is true) continue;
+                        }
+                        needed[r] = count * line;
+                    }
+                }
             }
-            int middle = (first + last) / 2;
-            RaiseRows(body, first, middle);
-            RaiseRows(body, middle + 1, last);
         }
 
         private static Excel.XlHAlign Alignment(ColumnKind kind)

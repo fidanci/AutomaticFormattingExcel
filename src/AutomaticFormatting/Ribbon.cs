@@ -36,6 +36,10 @@ namespace AutomaticFormatting
                     supertip='Tablo yazdığınızda ya da yapıştırdığınızda kendiliğinden çalışır. Çalıştığında Geri Al yazdıklarınızı geri alır, ancak yapıştırma ve elle biçimleme gibi daha önceki işlemleri geri alamaz.'
                     getPressed='GetPressed' onAction='OnToggle' />
         </group>
+        <group id='AddInGroup' label='Eklenti'>
+          <button id='UpdateButton' size='large' label='Güncelle' imageMso='Refresh' screentip='Güncelle'
+                  getSupertip='GetUpdateTip' onAction='OnUpdate' />
+        </group>
       </tab>
     </tabs>
   </ribbon>
@@ -52,6 +56,11 @@ namespace AutomaticFormatting
         }
 
         public void OnFormat(IRibbonControl control) => ExcelAsyncUtil.QueueAsMacro(AddIn.Format);
+
+        public void OnUpdate(IRibbonControl control) => AddIn.Update();
+
+        public string GetUpdateTip(IRibbonControl control) =>
+            $"Yeni sürüm varsa GitHub'dan indirip kurar. Kurulu sürüm: {Updater.Installed}";
 
         public bool GetPressed(IRibbonControl control) =>
             control.Id == "AutoCheck" ? Settings.Auto :

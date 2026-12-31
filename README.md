@@ -17,7 +17,7 @@ Excel'de hücreleri yazdığınız metne göre boyutlandıran ve tabloları tek 
 
 Üst menüde **Otomatik Biçim** sekmesi görünür.
 
-**Güncelleme:** Bütün Excel pencerelerini kapatın, eski dosyanın üzerine yenisini koyun, 3. adımı yineleyin.
+**Güncelleme:** **Otomatik Biçim > Güncelle**'ye basın. Yeni sürüm varsa sorar, indirir ve kurar. Sonra bütün Excel pencerelerini kapatıp yeniden açın. 0.1.0 sürümünde bu düğme yoktur: Excel'i kapatın, eski dosyanın üzerine yenisini koyun, 3. adımı yineleyin.
 
 **Kaldırma:** 4. adımdaki pencerede eklentinin işaretini kaldırın. Excel'i kapattıktan sonra dosyayı silebilirsiniz.
 
